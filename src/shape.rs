@@ -16,7 +16,16 @@ pub const TICK: usize = 9;
 /// The magnifier, with a plus or a minus on it.
 pub const ZOOM_IN: usize = 10;
 pub const ZOOM_OUT: usize = 11;
-pub const SHAPES: usize = 12;
+/// Four arrows, not allowed, crosshair, help, up arrow.
+pub const MOVE: usize = 12;
+pub const NO: usize = 13;
+pub const CROSS: usize = 14;
+pub const HELP: usize = 15;
+pub const UP: usize = 16;
+/// A browser's open hand, and the same hand holding something.
+pub const OPEN: usize = 17;
+pub const GRAB: usize = 18;
+pub const SHAPES: usize = 19;
 
 pub const GLASS: usize = 0;
 pub const METAL: usize = 1;
@@ -32,13 +41,20 @@ pub const SIZE: f32 = 150.0;
 pub const ORIGIN: f32 = 65.0;
 pub const BASE: f32 = 1.12;
 
-const PATHS: [&str; 5] = [
+const PATHS: [&str; 8] = [
     "M 3 0 Q 4.6 0 6 1.3 L 22 16.2 Q 25.6 20.2 20.6 20.7 L 14.2 21.2 Q 11.8 21.4 10.2 23.2 L 6 27.8 Q 2.2 31 1.6 26 L 0 3.4 Q -.2 0 3 0",
     "M 0 -1 Q 3 -1 3 2 L 3 11 Q 5 9.5 7 11 Q 9 10 11 12 Q 14 11.5 14 15 L 14 21 Q 14 30 5 30 Q -2 30 -5 25 L -10 17.5 Q -11 14 -7.5 14 L -3 17 L -3 2 Q -3 -1 0 -1",
     "M 0 -13 Q 1.8 -13 1.8 -11 L 1.8 11 Q 1.8 13 0 13 Q -1.8 13 -1.8 11 L -1.8 -11 Q -1.8 -13 0 -13",
     "M 4 0 Q 8.4 0 10.2 3 Q 12 5.4 12 8 Q 12 11 10 13.5 Q 7.6 16 4 16 Q .4 16 -2 13.5 Q -4 11 -4 8 Q -4 5.4 -2.2 3 Q -.4 0 4 0",
     "M 3 12.5 Q 5 10.3 7 12.3 L 9.6 15 L 17 6.6 Q 19 4.6 21 6.4 Q 22.8 8.2 21 10.2 L 11.6 20.6 Q 9.6 22.6 7.6 20.6 L 3 16 Q 1.2 14.4 3 12.5",
+    "M -1 .6 Q 0 -.4 1 .6 L 6.6 6.6 Q 7.8 8.2 5.8 8.4 L 2 8.4 L 2 22 Q 2 24 0 24 Q -2 24 -2 22 L -2 8.4 L -5.8 8.4 Q -7.8 8.2 -6.6 6.6 L -1 .6",
+    "M -8.2 1 L -8.2 -8 Q -8.2 -10.2 -6.1 -10.2 Q -4 -10.2 -4 -8 L -4 -3 L -3.8 -11 Q -3.8 -13.2 -1.7 -13.2 Q .4 -13.2 .4 -11 L .4 -3.4 L .6 -10.2 Q .6 -12.4 2.7 -12.4 Q 4.8 -12.4 4.8 -10.2 L 4.8 -2.8 L 5 -7.4 Q 5 -9.6 7 -9.6 Q 9 -9.6 9 -7.4 L 9 4 Q 9 13 .5 13 Q -4.5 13 -7 9 L -12.6 2.2 Q -14.2 -.2 -12.2 -1.4 Q -10.6 -2.2 -9.2 -.6 L -8.2 1",
+    "M -8.2 1 L -8.2 -3 Q -8.2 -5.2 -6.1 -5.2 Q -4 -5.2 -4 -2.6 L -3.8 -4.4 Q -3.8 -6.6 -1.7 -6.6 Q .4 -6.6 .4 -3.4 L .6 -4.2 Q .6 -6.4 2.7 -6.4 Q 4.8 -6.4 4.8 -3 Q 5 -5.4 7 -5.4 Q 9 -5.4 9 -3.2 L 9 4 Q 9 12 .5 12 Q -4.5 12 -7 8.6 L -10.6 3.6 Q -11.6 1.4 -10 .8 Q -8.8 .4 -8.2 1",
 ];
+/// The upper quarter of the four arrows and of the crosshair.
+const ARM: &str =
+    "-1.9 -1.9 L -1.9 -8.2 L -4.4 -8.2 Q -6 -8.4 -4.9 -9.6 L -1 -13.6 Q 0 -14.6 1 -13.6 L 4.9 -9.6 Q 6 -8.4 4.4 -8.2 L 1.9 -8.2 L 1.9 -1.9";
+const HAIR: &str = "-1.3 -1.3 L -1.3 -12 Q -1.3 -13.2 0 -13.2 Q 1.3 -13.2 1.3 -12 L 1.3 -1.3";
 const RESIZE: &str = "M -13 0 L -7.4 -5.6 Q -5.5 -7 -5.5 -4.6 L -5.5 -2 L 5.5 -2 L 5.5 -4.6 Q 5.5 -7 7.4 -5.6 L 13 0 L 7.4 5.6 Q 5.5 7 5.5 4.6 L 5.5 2 L -5.5 2 L -5.5 4.6 Q -5.5 7 -7.4 5.6 L -13 0";
 
 /// Loader character for each material: length, how much it breathes, thickness, speed.
@@ -82,16 +98,42 @@ fn outline(d: &str) -> Outline {
     })
 }
 
-/// A magnifier around the hot spot, with its handle to the lower right.
-fn lens() -> Outline {
+/// A quarter, repeated all the way around.
+fn four(quarter: &str) -> Outline {
+    let mut path = String::new();
+    for turn in 0..4 {
+        path += if turn == 0 { "M " } else { "L " };
+        let mut t = quarter.split_whitespace();
+        while let Some(word) = t.next() {
+            let Ok(mut x) = word.parse::<f32>() else {
+                path += &format!("{word} ");
+                continue;
+            };
+            let mut y: f32 = t.next().unwrap().parse().unwrap();
+            (0..turn).for_each(|_| (x, y) = (-y, x));
+            path += &format!("{x} {y} ");
+        }
+    }
+    outline(&(path + "L -1.3 -1.3"))
+}
+
+/// Middle of the help bubble. Its point is the hot spot.
+const BUBBLE: f32 = 12.6;
+
+/// A magnifier around the hot spot with its handle to the lower right, a plain disc, and a bubble.
+fn round() -> [Outline; 3] {
     let arc = |at: f32, from: i32, to: i32, r: f32| {
         (from..=to).step_by(6).map(move |a| {
             let (s, c) = (a as f32).to_radians().sin_cos();
             format!("L {} {} ", at + c * r, at + s * r)
         })
     };
-    let round: String = arc(0.0, -90, 30, LENS).chain(arc(14.0, -45, 135, 2.7)).chain(arc(0.0, 60, 270, LENS)).collect();
-    outline(&round.replacen('L', "M", 1))
+    let closed = |path: String| outline(&path.replacen('L', "M", 1));
+    [
+        closed(arc(0.0, -90, 30, LENS).chain(arc(14.0, -45, 135, 2.7)).chain(arc(0.0, 60, 270, LENS)).collect()),
+        closed(arc(0.0, -90, 270, LENS).collect()),
+        closed(arc(0.7, -135, -135, 1.0).chain(arc(BUBBLE, -78, 168, LENS)).chain(arc(0.7, -135, -135, 1.0)).collect()),
+    ]
 }
 
 fn turned(o: Outline, degrees: f32) -> Outline {
@@ -335,8 +377,29 @@ impl Artist {
     pub fn new() -> Self {
         let r = outline(RESIZE);
         let p = PATHS.map(outline);
+        let [lens, disc, bubble] = round();
         Artist {
-            shapes: [p[0], p[1], p[2], p[3], stream(0.0, 0), r, turned(r, 90.0), turned(r, 45.0), turned(r, -45.0), p[4], lens(), lens()],
+            shapes: [
+                p[0],
+                p[1],
+                p[2],
+                p[3],
+                stream(0.0, 0),
+                r,
+                turned(r, 90.0),
+                turned(r, 45.0),
+                turned(r, -45.0),
+                p[4],
+                lens,
+                lens,
+                four(ARM),
+                disc,
+                four(HAIR),
+                bubble,
+                p[5],
+                p[6],
+                p[7],
+            ],
         }
     }
 
@@ -363,11 +426,12 @@ impl Artist {
         })
     }
 
-    /// The ring and the plus or minus on the magnifier. The plus folds into a minus.
+    /// The ring and the plus or minus on the magnifier, where the plus folds into a minus. Also the bar across
+    /// "not allowed" and the question mark on "help".
     fn sign(out: &mut PixmapMut, g: &Glide, at: (f32, f32), look: &Look) {
-        let [plus, minus] = [ZOOM_IN, ZOOM_OUT].map(|s| (g.blend[s].x as f32).clamp(0.0, 1.0));
-        let shown = (plus + minus).min(1.0);
-        if shown < 0.02 {
+        let [plus, minus, no, help] = [ZOOM_IN, ZOOM_OUT, NO, HELP].map(|s| (g.blend[s].x as f32).clamp(0.0, 1.0));
+        let zoom = (plus + minus).min(1.0);
+        if zoom.max(no).max(help) < 0.02 {
             return;
         }
         let place = Self::place(g, at, look.scale);
@@ -379,26 +443,36 @@ impl Artist {
             _ => mix(rgba(22, 22, 26, 1.0), rgba(255, 255, 255, 1.0), t),
         };
         let mut line = |points: &[(f32, f32)], width: f32, alpha: f32| {
+            if alpha < 0.02 {
+                return;
+            }
             let mut pb = PathBuilder::new();
             for (i, &p) in points.iter().enumerate() {
                 let (x, y) = place(p);
                 if i == 0 { pb.move_to(x, y) } else { pb.line_to(x, y) }
             }
             let mut color = color;
-            color.apply_opacity(alpha * shown);
+            color.apply_opacity(alpha.min(1.0));
             let stroke = Stroke { width: width * look.scale, line_cap: LineCap::Round, ..Stroke::default() };
             if let Some(path) = pb.finish() {
                 out.stroke_path(&path, &solid(color), &stroke, Transform::identity(), None);
             }
         };
         let ring: Vec<_> = (0..=48).map(|i| (i as f32 / 48.0 * std::f32::consts::TAU).sin_cos()).map(|(s, c)| (c * 7.6, s * 7.6)).collect();
-        line(&ring, 0.8, 0.4);
-        let long = 3.9 * shown;
-        line(&[(-long, 0.0), (long, 0.0)], 2.1, 1.0);
-        let tall = long * plus / (plus + minus);
+        line(&ring, 0.8, 0.4 * zoom);
+        let long = 3.9 * zoom;
+        line(&[(-long, 0.0), (long, 0.0)], 2.1, zoom);
+        let tall = long * plus / (plus + minus).max(0.01);
         if tall > 0.1 {
-            line(&[(0.0, -tall), (0.0, tall)], 2.1, 1.0);
+            line(&[(0.0, -tall), (0.0, tall)], 2.1, zoom);
         }
+        let ring: Vec<_> = ring.iter().map(|p| (p.0 * 0.78, p.1 * 0.78)).collect();
+        line(&ring, 2.1, no);
+        line(&[(-4.0 * no, -4.0 * no), (4.0 * no, 4.0 * no)], 2.1, no);
+        let (x, y) = (BUBBLE, BUBBLE - 2.2);
+        let hook = (-5..=8).map(|i| (i as f32 * 0.33).sin_cos()).map(|(s, c)| (x + s * 3.0, y - c * 3.0));
+        line(&hook.chain([(x, y + 3.4), (x, y + 4.0)]).collect::<Vec<_>>(), 1.9, help);
+        line(&[(x, y + 7.2), (x, y + 7.3)], 2.2, help);
     }
 
     /// Draws the cursor with its hot spot at `at`, in pixels of `out`.

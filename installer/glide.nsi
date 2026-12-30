@@ -58,6 +58,8 @@ Function ${un}CloseGlide
     SendMessage $0 ${WM_CLOSE} 0 0 /TIMEOUT=2000
   panel:
     FindWindow $0 "" "Glide panel"
+    IntCmp $0 0 0 +2 +2
+    FindWindow $0 "GlideWindow"
     IntCmp $0 0 files
     SendMessage $0 ${WM_CLOSE} 0 0 /TIMEOUT=2000
   files:

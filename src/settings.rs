@@ -6,7 +6,7 @@ use windows_sys::Win32::System::Registry::*;
 use windows_sys::core::w;
 
 /// name, default, lowest, highest
-pub const KEYS: [(&str, u32, u32, u32); 17] = [
+pub const KEYS: [(&str, u32, u32, u32); 22] = [
     ("on", 1, 0, 1),
     ("feel", 1, 0, 2),
     ("material", 0, 0, 3),
@@ -16,7 +16,7 @@ pub const KEYS: [(&str, u32, u32, u32); 17] = [
     ("clicks", 1, 0, 1),
     ("shake", 1, 0, 1),
     ("sound", 0, 0, 1),
-    ("mic", 1, 0, 1),
+    ("mic", 1, 0, 2),
     ("caps", 1, 0, 1),
     ("lang", 1, 0, 1),
     ("copied", 1, 0, 1),
@@ -24,6 +24,11 @@ pub const KEYS: [(&str, u32, u32, u32); 17] = [
     ("bend", 1, 0, 1),
     ("scroll", 1, 0, 1),
     ("updates", 1, 0, 1),
+    ("share", 0, 0, 1),
+    ("strength", 100, 0, 200),
+    ("breathe", 1, 0, 1),
+    ("video", 1, 0, 1),
+    ("look", 0, 0, 2),
 ];
 pub const ON: usize = 0;
 pub const FEEL: usize = 1;
@@ -34,15 +39,25 @@ pub const TAIL: usize = 5;
 pub const CLICKS: usize = 6;
 pub const SHAKE: usize = 7;
 pub const SOUND: usize = 8;
+/// 0: no badge, 1: when muted, 2: also while an app is using it.
 pub const MIC: usize = 9;
 pub const CAPS: usize = 10;
 pub const LANG: usize = 11;
 pub const COPIED: usize = 12;
 pub const FOCUS: usize = 13;
-/// Glass bends what is behind it. While on, the cursor cannot appear in screenshots or recordings.
+/// Glass bends what is behind it.
 pub const BEND: usize = 14;
 pub const SCROLL: usize = 15;
 pub const UPDATES: usize = 16;
+/// 0: recordings of the whole screen show Glide itself. 1: recordings of one window show a still picture of it.
+pub const SHARE: usize = 17;
+/// How much glide, in percent: 0 follows the mouse exactly.
+pub const STRENGTH: usize = 18;
+pub const BREATHE: usize = 19;
+/// Fade away while a video plays and the mouse is still.
+pub const VIDEO: usize = 20;
+/// The app itself: 0 like Windows, 1 light, 2 dark.
+pub const LOOK: usize = 21;
 
 pub type Values = [u32; KEYS.len()];
 

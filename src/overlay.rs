@@ -2,13 +2,16 @@
 
 use crate::shape::Behind;
 use std::ptr::{null, null_mut};
-use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
-use std::sync::{Arc, Condvar, Mutex};
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use tiny_skia::{Color, PixmapMut};
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Gdi::*;
+use windows_sys::Win32::System::Threading::*;
+use windows_sys::Win32::UI::Magnification::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
+use windows_sys::core::w;
 
 pub fn to_bgra(data: &mut [u8]) {
     data.as_chunks_mut::<4>().0.iter_mut().for_each(|p| p.swap(0, 2));
@@ -65,6 +68,8 @@ pub struct Overlay {
     pub hwnd: HWND,
     canvas: Canvas,
     pub visible: bool,
+    /// 0 to 255.
+    pub opacity: u8,
 }
 
 impl Overlay {
@@ -72,7 +77,7 @@ impl Overlay {
         let style = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
         unsafe {
             let hwnd = CreateWindowExW(style, class, title, WS_POPUP, 0, 0, 1, 1, null_mut(), null_mut(), instance, null());
-            Overlay { hwnd, canvas: Canvas::new(), visible: false }
+            Overlay { hwnd, canvas: Canvas::new(), visible: false, opacity: 255 }
         }
     }
 
@@ -89,8 +94,8 @@ impl Overlay {
             pic.fill(Color::TRANSPARENT);
             draw(&mut pic);
             to_bgra(data);
-            let blend =
-                BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
+            let (op, alpha) = (AC_SRC_OVER as u8, AC_SRC_ALPHA as u8);
+            let blend = BLENDFUNCTION { BlendOp: op, BlendFlags: 0, SourceConstantAlpha: self.opacity, AlphaFormat: alpha };
             let (at, size, zero) = (POINT { x, y }, SIZE { cx: w, cy: h }, POINT { x: 0, y: 0 });
             UpdateLayeredWindow(self.hwnd, null_mut(), &at, &size, self.canvas.dc, &zero, 0, &blend, ULW_ALPHA);
             if !self.visible {
@@ -114,7 +119,7 @@ impl Overlay {
         }
     }
 
-    /// Keeps our own picture out of what we read from the screen. Also keeps it out of screenshots.
+    /// Keeps this window out of everything that reads the screen: us, screenshots and recordings.
     pub unsafe fn leave_out_of_captures(&self, out: bool) -> bool {
         unsafe { SetWindowDisplayAffinity(self.hwnd, if out { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE }) != 0 }
     }
@@ -129,8 +134,11 @@ struct Want {
 
 struct Shared {
     want: Mutex<Want>,
-    asked: Condvar,
+    /// A Windows event, so that the thread can wait for this and for window messages at once.
+    asked: usize,
     shot: Mutex<Arc<Behind>>,
+    /// The picture is without our own windows, although recorders can see them.
+    clean: AtomicBool,
     /// Goes up whenever the picture is a different one.
     serial: AtomicU32,
 }
@@ -139,27 +147,41 @@ struct Shared {
 /// Nothing is stored or sent anywhere: each picture replaces the last one in memory.
 pub struct Eye(Arc<Shared>);
 
-struct Window(HWND);
-// SAFETY: only used to post a message, which any thread may do.
-unsafe impl Send for Window {}
-
 impl Eye {
-    pub fn new(hwnd: HWND) -> Self {
-        let shared =
-            Arc::new(Shared { want: Default::default(), asked: Condvar::new(), shot: Default::default(), serial: AtomicU32::new(0) });
-        let (theirs, window) = (shared.clone(), Window(hwnd));
-        std::thread::spawn(move || {
-            let window = window;
-            unsafe { watch(&theirs, window.0) }
+    /// `ours` are the windows to look through. The last one is told when something changes under a still cursor.
+    pub fn new(ours: [HWND; 3]) -> Self {
+        let asked = unsafe { CreateEventW(null(), 0, 0, null()) } as usize;
+        let shared = Arc::new(Shared {
+            want: Default::default(),
+            asked,
+            shot: Default::default(),
+            clean: AtomicBool::new(false),
+            serial: AtomicU32::new(0),
         });
+        // window handles may be used from any thread, but only numbers may travel there
+        let (theirs, ours) = (shared.clone(), ours.map(|w| w as usize));
+        let (ready, started) = std::sync::mpsc::channel();
+        std::thread::spawn(move || unsafe {
+            let ours = ours.map(|w| w as HWND);
+            MagInitialize();
+            let lens = Vec::from_iter(magnifier(ours, 256));
+            _ = ready.send(());
+            watch(&theirs, ours, lens)
+        });
+        // the magnifier only gives pictures to the first thread that starts it, so nobody may go before
+        _ = started.recv();
         Eye(shared)
     }
 
     pub fn look(&self, x: i32, y: i32, w: i32, h: i32, moving: bool) {
-        *self.0.want.lock().unwrap() = Want { on: true, moving, area: (x, y, w, h) };
-        if moving {
-            self.0.asked.notify_one();
+        let was = std::mem::replace(&mut *self.0.want.lock().unwrap(), Want { on: true, moving, area: (x, y, w, h) });
+        if moving && !was.moving || !was.on {
+            unsafe { SetEvent(self.0.asked as HANDLE) };
         }
+    }
+
+    pub fn clean(&self) -> bool {
+        self.0.clean.load(Relaxed)
     }
 
     pub fn close(&self) {
@@ -175,20 +197,92 @@ impl Eye {
     }
 }
 
-unsafe fn watch(s: &Shared, hwnd: HWND) {
+/// What the magnifier saw last. It hands over its pictures through a function without any context.
+static SEEN: Mutex<Option<Behind>> = Mutex::new(None);
+/// The piece to keep of it: x, y, width, height. The rest is never copied.
+static PIECE: Mutex<[usize; 4]> = Mutex::new([0; 4]);
+
+#[rustfmt::skip]
+unsafe extern "system" fn seen(
+    _: HWND, from: *mut core::ffi::c_void, head: MAGIMAGEHEADER, _: *mut core::ffi::c_void, _: MAGIMAGEHEADER, _: RECT, _: RECT, _: HRGN,
+) -> i32 {
+    let (w, h, wide) = (head.width as usize, head.height as usize, head.stride as usize);
+    let [x, y, pw, ph] = *PIECE.lock().unwrap();
+    if !from.is_null() && x + pw <= w && y + ph <= h && wide >= w * 4 && head.offset as usize + wide * h <= head.cbSize {
+        // SAFETY: the header says how large the picture is, and that was just checked
+        let bytes = unsafe { std::slice::from_raw_parts((from as *const u8).add(head.offset as usize), wide * h) };
+        let row = |r: &[u8]| r[x * 4..(x + pw) * 4].as_chunks::<4>().0.iter().map(|p| u32::from_le_bytes(*p) & 0xFFFFFF).collect::<Vec<_>>();
+        let px = bytes.chunks(wide).skip(y).take(ph).flat_map(row).collect();
+        *SEEN.lock().unwrap() = Some(Behind { x: 0, y: 0, w: pw as i32, h: ph as i32, px });
+    }
+    1
+}
+
+/// Windows' magnifier control, never shown. It is the only way to read the screen without our own
+/// windows while screenshots and recordings still see them.
+/// ponytail: its picture callback is marked as old by Microsoft. If it ever goes away we are back to
+/// hiding from recordings while the glass bends; Windows.Graphics.Capture would be the next thing to try.
+struct Lens {
+    hwnd: HWND,
+    side: i32,
+}
+
+unsafe fn magnifier(mut ours: [HWND; 3], side: i32) -> Option<Lens> {
+    unsafe {
+        let style = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+        let host = CreateWindowExW(style, w!("Static"), null(), WS_POPUP, 0, 0, side, side, null_mut(), null_mut(), null_mut(), null());
+        SetLayeredWindowAttributes(host, 0, 255, LWA_ALPHA);
+        let lens =
+            CreateWindowExW(0, w!("Magnifier"), null(), WS_CHILD | WS_VISIBLE, 0, 0, side, side, host, null_mut(), null_mut(), null());
+        let ready = !lens.is_null()
+            && MagSetImageScalingCallback(lens, Some(seen)) != 0
+            && MagSetWindowFilterList(lens, MW_FILTERMODE_EXCLUDE, ours.len() as i32, ours.as_mut_ptr()) != 0;
+        if !ready {
+            DestroyWindow(host); // takes the lens with it
+        }
+        ready.then_some(Lens { hwnd: lens, side })
+    }
+}
+
+/// Pumps window messages for up to `pause` milliseconds, or until the event is set.
+unsafe fn rest(asked: HANDLE, pause: u32) {
+    unsafe {
+        MsgWaitForMultipleObjects(1, &asked, 0, pause, QS_ALLINPUT);
+        let mut msg: MSG = std::mem::zeroed();
+        while PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 {
+            DispatchMessageW(&msg);
+        }
+    }
+}
+
+unsafe fn watch(s: &Shared, ours: [HWND; 3], mut lenses: Vec<Lens>) {
     unsafe {
         let mut canvas = Canvas::new();
         let mut last = Arc::new(Behind::default());
+        let mut retry = Instant::now();
         loop {
-            let want = *s.asked.wait_while(s.want.lock().unwrap(), |w| !w.on).unwrap();
-            let shot = grab(&mut canvas, want.area);
+            let want = *s.want.lock().unwrap();
+            if !want.on {
+                rest(s.asked as HANDLE, INFINITE);
+                continue;
+            }
+            let Some(area) = on_desktop(want.area) else {
+                rest(s.asked as HANDLE, 120);
+                continue;
+            };
+            let clear = if Instant::now() >= retry { look_through(&mut lenses, ours, area) } else { None };
+            if clear.is_none() && Instant::now() >= retry {
+                retry = Instant::now() + Duration::from_secs(3);
+            }
+            s.clean.store(clear.is_some(), Relaxed);
+            let shot = clear.unwrap_or_else(|| grab(&mut canvas, area));
             let same = (shot.x, shot.y, shot.w, shot.h) == (last.x, last.y, last.w, last.h) && shot.px == last.px;
             if !same {
                 last = Arc::new(shot);
                 *s.shot.lock().unwrap() = last.clone();
                 s.serial.fetch_add(1, Relaxed);
                 if !want.moving {
-                    PostMessageW(hwnd, WM_NULL, 0, 0); // something changed under a still cursor
+                    PostMessageW(ours[2], WM_NULL, 0, 0); // something changed under a still cursor
                 }
             }
             // at rest, look now and then, and more often while something moves behind the glass
@@ -199,22 +293,47 @@ unsafe fn watch(s: &Shared, hwnd: HWND) {
             } else {
                 33
             };
-            let lock = s.want.lock().unwrap();
-            _ = s.asked.wait_timeout_while(lock, Duration::from_millis(pause), |w| want.moving || !w.moving);
+            rest(s.asked as HANDLE, pause);
         }
+    }
+}
+
+/// Stays on the desktop: outside it there is only black.
+unsafe fn on_desktop((x, y, w, h): (i32, i32, i32, i32)) -> Option<(i32, i32, i32, i32)> {
+    let m = |i| unsafe { GetSystemMetrics(i) };
+    let (left, top) = (m(SM_XVIRTUALSCREEN), m(SM_YVIRTUALSCREEN));
+    let (right, bottom) = (left + m(SM_CXVIRTUALSCREEN), top + m(SM_CYVIRTUALSCREEN));
+    let (x1, y1) = ((x + w).min(right), (y + h).min(bottom));
+    let (x, y) = (x.max(left), y.max(top));
+    (x1 - x > 1 && y1 - y > 1).then_some((x, y, x1 - x, y1 - y))
+}
+
+/// Always reads a block as large as the lens and cuts the wanted piece out of it: Windows crashes when
+/// a magnifier is resized while it works, so there is one for each size that was ever needed.
+unsafe fn look_through(lenses: &mut Vec<Lens>, mut ours: [HWND; 3], (x, y, w, h): (i32, i32, i32, i32)) -> Option<Behind> {
+    let m = |i| unsafe { GetSystemMetrics(i) };
+    let (left, top, wide, tall) = (m(SM_XVIRTUALSCREEN), m(SM_YVIRTUALSCREEN), m(SM_CXVIRTUALSCREEN), m(SM_CYVIRTUALSCREEN));
+    unsafe {
+        let side = (w.max(h) + 255) / 256 * 256;
+        if !lenses.iter().any(|l| l.side == side) {
+            lenses.push(magnifier(ours, side)?);
+        }
+        let lens = lenses.iter().find(|l| l.side == side)?;
+        // slide the block so that it stays on the desktop
+        let (bx, by) = (x.min(left + wide - side).max(left), y.min(top + tall - side).max(top));
+        *PIECE.lock().unwrap() = [x - bx, y - by, w, h].map(|v| v as usize);
+        *SEEN.lock().unwrap() = None;
+        // hiding the normal cursor makes Windows forget this list, so say it every time
+        MagSetWindowFilterList(lens.hwnd, MW_FILTERMODE_EXCLUDE, 3, ours.as_mut_ptr());
+        MagSetWindowSource(lens.hwnd, RECT { left: bx, top: by, right: bx + side, bottom: by + side });
+        let shot = SEEN.lock().unwrap().take()?;
+        Some(Behind { x, y, ..shot })
     }
 }
 
 unsafe fn grab(canvas: &mut Canvas, (x, y, w, h): (i32, i32, i32, i32)) -> Behind {
     unsafe {
-        // stay on the desktop: outside it there is only black
-        let m = |i| GetSystemMetrics(i);
-        let (left, top) = (m(SM_XVIRTUALSCREEN), m(SM_YVIRTUALSCREEN));
-        let (right, bottom) = (left + m(SM_CXVIRTUALSCREEN), top + m(SM_CYVIRTUALSCREEN));
-        let (x1, y1) = ((x + w).min(right), (y + h).min(bottom));
-        let (x, y) = (x.max(left), y.max(top));
-        let (w, h) = (x1 - x, y1 - y);
-        if w < 2 || h < 2 || !canvas.fit(w, h) {
+        if !canvas.fit(w, h) {
             return Behind::default();
         }
         let screen = GetDC(null_mut());
@@ -227,5 +346,59 @@ unsafe fn grab(canvas: &mut Canvas, (x, y, w, h): (i32, i32, i32, i32)) -> Behin
         let all = std::slice::from_raw_parts(canvas.bits as *const u32, (canvas.w * h) as usize);
         let px = all.chunks(canvas.w as usize).flat_map(|row| &row[..w as usize]).map(|p| p & 0xFFFFFF).collect();
         Behind { x, y, w, h, px }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Needs a real screen: `cargo test --release -- --ignored recordings`. Shows a red square for a moment.
+    /// One test for everything, because Windows gives magnifier pictures to one thread per program.
+    #[test]
+    #[ignore]
+    fn recordings_see_us_but_the_glass_does_not() {
+        unsafe {
+            let mut ours = [0; 3].map(|_| Overlay::new(w!("Static"), null(), null_mut()));
+            let eye = Eye::new([ours[0].hwnd, ours[1].hwnd, ours[2].hwnd]);
+            assert_ne!(MagInitialize(), 0); // like the app: after the eye, never before
+            looking_around_wildly_is_safe(&eye);
+            assert_ne!(MagShowSystemCursor(0), 0);
+            assert_ne!(MagShowSystemCursor(1), 0);
+            let (x, y, n) = (300, 300, 200);
+            ours[2].paint(x, y, n, n, |p| p.fill(Color::from_rgba8(255, 0, 0, 255)));
+            std::thread::sleep(Duration::from_millis(200));
+            let red = |b: &Behind| b.px.iter().filter(|p| **p == 0xFF0000).count();
+            let start = Instant::now();
+            while start.elapsed() < Duration::from_secs(2) {
+                eye.look(x - 50, y - 50, n + 100, n + 100, true);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            let glass = eye.latest();
+            let recorder = grab(&mut Canvas::new(), (x, y, n, n));
+            println!("glass sees {} red pixels of {}, a recorder {}", red(&glass), glass.px.len(), red(&recorder));
+            assert!(eye.clean());
+            assert_eq!((glass.w, glass.h), (n + 100, n + 100));
+            assert!(red(&glass) < 400);
+            // the piece cut out has to be the right one: compare what is above the square
+            let above = grab(&mut Canvas::new(), (x - 50, y - 50, n + 100, 40));
+            let same = glass.px.iter().zip(&above.px).filter(|(a, b)| a == b).count();
+            println!("{same} of {} pixels above it match", above.px.len());
+            assert!(same * 10 > above.px.len() * 9);
+            assert_eq!(red(&recorder), (n * n) as usize);
+        }
+    }
+
+    /// A fast mouse makes the area jump and change size all the time, which once crashed Windows' magnifier.
+    fn looking_around_wildly_is_safe(eye: &Eye) {
+        let (mut n, mut missed, start) = (7u32, 0, Instant::now());
+        while start.elapsed() < Duration::from_secs(20) {
+            n = n.wrapping_mul(1664525).wrapping_add(1013904223);
+            let r = |shift: u32, most: i32| (n >> shift & 0xFFF) as i32 * most / 4096;
+            eye.look(r(4, 2100) - 100, r(12, 1200) - 80, 60 + r(8, 900), 60 + r(16, 900), true);
+            std::thread::sleep(Duration::from_millis(7));
+            missed += (start.elapsed().as_secs() > 0 && !eye.clean()) as u32;
+        }
+        assert_eq!(missed, 0);
     }
 }

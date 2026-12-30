@@ -216,6 +216,9 @@ fn around(points: impl Iterator<Item = (f32, f32, f32)>) -> Option<Rect> {
     (b.0 < b.2).then(|| Rect { x: b.0.floor(), y: b.1.floor(), w: (b.2 - b.0).ceil() + 1.0, h: (b.3 - b.1).ceil() + 1.0 })
 }
 
+/// One word on the badge, and the microphone before it: muted or live.
+pub type Part = (Option<bool>, String);
+
 pub struct Tag {
     font: Font,
     x: Spring,
@@ -228,7 +231,7 @@ pub struct Tag {
     side: Spring,
     up: Spring,
     to: [f64; 6],
-    parts: Vec<(bool, String)>,
+    parts: Vec<Part>,
     /// How much focus time is left, 0 to 1, and what the orb says.
     left: f32,
     digits: String,
@@ -240,7 +243,7 @@ pub struct TagInput<'a> {
     pub x: f64,
     pub y: f64,
     pub vx: f64,
-    pub parts: &'a [(bool, String)],
+    pub parts: &'a [Part],
     /// Part left (0 to 1) and seconds left.
     pub focus: Option<(f32, u32)>,
     pub side: bool,
@@ -294,7 +297,7 @@ impl Tag {
         // the old words stay readable while the badge shrinks away
         if !i.parts.is_empty() && self.parts != i.parts {
             self.parts = i.parts.to_vec();
-            let words: f32 = self.parts.iter().map(|p| self.font.width(&p.1, TEXT) + if p.0 { 20.0 } else { 0.0 }).sum();
+            let words: f32 = self.parts.iter().map(|p| self.font.width(&p.1, TEXT) + if p.0.is_some() { 20.0 } else { 0.0 }).sum();
             self.to[3] = (28.0 + words + GAP * (self.parts.len() - 1) as f32) as f64;
             if self.pop.x < 0.3 {
                 self.width = Spring::at(self.to[3]);
@@ -473,9 +476,9 @@ impl Tag {
         }
         let mut x = pill.0 + 14.0 * u;
         for (mic, text) in &self.parts {
-            let color = faded(if *mic { k.mic } else { k.text }, show);
-            if *mic {
-                muted_mic(out, x, d.1 - 7.5 * u, u, color, &inside);
+            let color = faded(if *mic == Some(true) { k.mic } else { k.text }, show);
+            if let Some(muted) = mic {
+                microphone(out, x, d.1 - 7.5 * u, u, color, &inside, *muted);
                 x += 20.0 * u;
             }
             fill(out, self.font.path(text, x, d.1, TEXT * u), &solid(color), Some(&inside));
@@ -484,9 +487,9 @@ impl Tag {
     }
 }
 
-fn muted_mic(out: &mut PixmapMut, x: f32, y: f32, u: f32, c: Color, inside: &Mask) {
+fn microphone(out: &mut PixmapMut, x: f32, y: f32, u: f32, c: Color, inside: &Mask, muted: bool) {
     let mut pb = PathBuilder::new();
-    // capsule, cradle, stand, and the line through it
+    // capsule, cradle, stand, and a line through it when it is muted
     pb.move_to(5.5, 4.0);
     pb.quad_to(5.5, 1.5, 8.0, 1.5);
     pb.quad_to(10.5, 1.5, 10.5, 4.0);
@@ -499,8 +502,10 @@ fn muted_mic(out: &mut PixmapMut, x: f32, y: f32, u: f32, c: Color, inside: &Mas
     pb.quad_to(12.6, 12.8, 13.0, 8.0);
     pb.move_to(8.0, 13.0);
     pb.line_to(8.0, 15.0);
-    pb.move_to(2.0, 2.0);
-    pb.line_to(14.0, 14.0);
+    if muted {
+        pb.move_to(2.0, 2.0);
+        pb.line_to(14.0, 14.0);
+    }
     if let Some(p) = pb.finish() {
         let line = Stroke { width: 1.7, line_cap: LineCap::Round, ..Stroke::default() };
         let k = u * 15.0 / 16.0;
@@ -694,7 +699,7 @@ mod tests {
             for (row, dark) in [false, true, false, true, false, true, false, true].into_iter().enumerate() {
                 let mut tag = Tag::new(100.0, 60.0);
                 let mut fx = Effects::default();
-                let parts = [(true, "Muted".to_string()), (false, "Caps".to_string())];
+                let parts = [(Some(!dark), if dark { "Live" } else { "Muted" }.to_string()), (None, "Caps".to_string())];
                 let i =
                     TagInput { x: 100.0, y: 60.0, vx: 900.0, parts: &parts, focus: Some((0.55, 840)), side: false, up: false, calm: false };
                 let steps = [6, 12, 24, 160][row / 2];
@@ -732,7 +737,7 @@ mod tests {
     #[test]
     fn badges_come_and_go_and_then_let_the_app_sleep() {
         let mut tag = Tag::new(0.0, 0.0);
-        let parts = [(false, "Copied".to_string())];
+        let parts = [(None, "Copied".to_string())];
         let mut i = TagInput { x: 0.0, y: 0.0, vx: 0.0, parts: &parts, focus: Some((0.5, 700)), side: false, up: false, calm: false };
         for _ in 0..500 {
             tag.step(&i, 0.016);

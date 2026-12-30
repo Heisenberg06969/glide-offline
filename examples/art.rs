@@ -6,6 +6,8 @@
 mod fx;
 #[path = "../src/glide.rs"]
 mod glide;
+#[path = "icon.rs"]
+mod icon;
 #[path = "../src/shape.rs"]
 mod shape;
 #[path = "../src/text.rs"]
@@ -21,7 +23,7 @@ fn hex(c: u32) -> Color {
     rgba((c >> 16) as u8, (c >> 8) as u8, c as u8, 1.0)
 }
 
-/// The sunset waves, on a 1200 by 800 field.
+/// Graphite and silver waves, on a 1200 by 800 field.
 fn wallpaper(out: &mut PixmapMut, t: Transform) {
     let mut layer = |points: &[[f32; 6]], from: (f32, f32), stops: [u32; 2], a: (f32, f32), b: (f32, f32)| {
         let mut p = PathBuilder::new();
@@ -36,25 +38,25 @@ fn wallpaper(out: &mut PixmapMut, t: Transform) {
     let line = |x, y| [f32::NAN, 0.0, 0.0, 0.0, x, y];
     let ground = [line(1200.0, 800.0), line(0.0, 800.0)];
     let with = |a: [f32; 6], b: [f32; 6]| [a, b, ground[0], ground[1]];
-    layer(&[line(1200.0, 0.0), ground[0], ground[1]], (0.0, 0.0), [0x4F0C2F, 0xD43A60], (0.0, 0.0), (0.0, 800.0));
+    layer(&[line(1200.0, 0.0), ground[0], ground[1]], (0.0, 0.0), [0x4A5465, 0x14161B], (0.0, 0.0), (0.0, 800.0));
     layer(
         &with([260.0, 300.0, 420.0, 640.0, 700.0, 430.0], [980.0, 220.0, 1040.0, 120.0, 1200.0, 190.0]),
         (0.0, 520.0),
-        [0xF2697C, 0xA81C49],
+        [0x79869A, 0x20242C],
         (0.0, 190.0),
         (1200.0, 800.0),
     );
     layer(
         &with([280.0, 480.0, 440.0, 740.0, 740.0, 540.0], [1040.0, 340.0, 1060.0, 300.0, 1200.0, 330.0]),
         (0.0, 668.0),
-        [0xD5F4F3, 0x58BFCA],
+        [0xEEF2F6, 0x8D9AAB],
         (0.0, 0.0),
         (1200.0, 0.0),
     );
     layer(
         &with([300.0, 600.0, 460.0, 800.0, 760.0, 630.0], [1060.0, 460.0, 1040.0, 400.0, 1200.0, 390.0]),
         (0.0, 740.0),
-        [0xFFD2B5, 0xF38A78],
+        [0x8B97A8, 0x2B303A],
         (0.0, 0.0),
         (1200.0, 0.0),
     );
@@ -74,32 +76,11 @@ fn cursor(p: &mut Pixmap, shape: usize, material: usize, at: (f32, f32), scale: 
     Artist::new().draw(&mut p.as_mut(), &g, at, &Look { material, scale, time: 1.2, behind: Some(&b), corner: (0.0, 0.0) });
 }
 
-fn icon(px: u32) -> Pixmap {
-    // drawn large and scaled down, so small sizes stay smooth
-    let n = 512.0;
-    let mut p = Pixmap::new(512, 512).unwrap();
-    wallpaper(&mut p.as_mut(), Transform::from_row(0.72, 0.0, 0.0, 0.72, -190.0, -62.0));
-    // small icons get a bigger arrow, or it would be lost
-    let k = if px <= 32 { 13.6 } else { 11.4 };
-    cursor(&mut p, ARROW, GLASS, (n * 0.5 - 12.6 * k, n * 0.5 - 14.8 * k), k);
-    let (r, m) = (n * 0.235, if px <= 24 { 0.0 } else { n * 0.03 });
-    let mut pb = PathBuilder::new();
-    let (a, b) = (m, n - m);
-    let c = r * 0.45;
-    pb.move_to(a + r, a);
-    pb.line_to(b - r, a);
-    pb.cubic_to(b - c, a, b, a + c, b, a + r);
-    pb.line_to(b, b - r);
-    pb.cubic_to(b, b - c, b - c, b, b - r, b);
-    pb.line_to(a + r, b);
-    pb.cubic_to(a + c, b, a, b - c, a, b - r);
-    pb.line_to(a, a + r);
-    pb.cubic_to(a, a + c, a + c, a, a + r, a);
-    pb.close();
-    let mut mask = Mask::new(512, 512).unwrap();
-    mask.fill_path(&pb.finish().unwrap(), FillRule::Winding, true, Transform::identity());
-    p.apply_mask(&mask);
-    shrink(&p, px)
+/// The app icon. Drawn large once, for tiny sizes and for the others, then scaled down.
+fn sized(px: u32) -> Pixmap {
+    static LARGE: [std::sync::OnceLock<Pixmap>; 2] = [const { std::sync::OnceLock::new() }; 2];
+    let small = px <= 32;
+    shrink(LARGE[small as usize].get_or_init(|| icon::draw(small, false)), px)
 }
 
 /// Averages whole blocks, which keeps thin lines that plain scaling would drop.
@@ -127,7 +108,7 @@ fn ico(sizes: &[u32]) -> Vec<u8> {
     let pictures: Vec<Vec<u8>> = sizes
         .iter()
         .map(|&px| {
-            let p = icon(px);
+            let p = sized(px);
             if px >= 256 {
                 return p.encode_png().unwrap();
             }
@@ -179,9 +160,9 @@ fn film() {
         (0.55, 0.9, 520.0, 110.0, ARROW, METAL),
         (0.6, 0.5, 760.0, 280.0, HAND, INK),
         (0.55, 1.3, 330.0, 200.0, ARROW, INK),
-        (0.6, 0.5, 700.0, 110.0, ZOOM_IN, CLAY),
+        (0.6, 1.0, 700.0, 110.0, OPEN, CLAY),
         (0.6, 0.9, 450.0, 270.0, ARROW, CLAY),
-        (0.7, 0.5, 130.0, 110.0, ARROW, GLASS),
+        (0.7, 1.4, 130.0, 110.0, ARROW, GLASS),
     ];
     let mut back = Pixmap::new(960, 480).unwrap();
     wallpaper(&mut back.as_mut(), Transform::from_row(0.8, 0.0, 0.0, 0.8, 0.0, -150.0));
@@ -209,8 +190,14 @@ fn film() {
             if let Some(v) = b.brightness(at.0 as i32, at.1 as i32, 40) {
                 dark = v < 125;
             }
-            let look = if u > 0.3 { shape } else { ARROW };
-            let feel = feel(1, material, true);
+            let mut look = if u > 0.3 { shape } else { ARROW };
+            // the open hand takes hold and pulls something along
+            let pull = if shape == OPEN { ((t - go - 0.2) / 0.6).clamp(0.0, 1.0) } else { 0.0 };
+            if pull > 0.0 && pull < 1.0 {
+                look = GRAB;
+            }
+            let at = (at.0 - 60.0 * pull, at.1 + 30.0 * pull);
+            let feel = feel(1, material, true, 1.0);
             g.step(&Input { x: at.0, y: at.1, clicked, held, shape: look, scale: scale as f64, calm: false, size, dark }, &feel, dt);
             if clicked {
                 effects.click(at.0, at.1, now);
@@ -220,7 +207,11 @@ fn film() {
                 g.scrolled(&feel);
             }
             effects.step(now, dt, (g.x.x + (20.0 * c + 13.0 * scale) as f64, g.y.x + (9.0 * c) as f64));
-            let parts = if n == 7 && t > go { vec![(false, "Copied".to_string())] } else { vec![] };
+            let parts = match n {
+                7 if t > go => vec![(None, "Copied".to_string())],
+                8 if t > go => vec![(Some(true), "Muted".to_string())],
+                _ => vec![],
+            };
             let focus = (n == 5 && t > 0.3).then_some((0.62, 25 * 60));
             let input =
                 TagInput { x: g.x.x, y: g.y.x, vx: g.x.v / scale as f64, parts: &parts, focus, side: false, up: false, calm: false };
@@ -236,7 +227,7 @@ fn film() {
             artist.draw(&mut p.as_mut(), &g, (g.x.x as f32, g.y.x as f32), &look);
             frames.extend_from_slice(p.data());
         }
-        from = (x, y);
+        from = if shape == OPEN { (x - 60.0, y + 30.0) } else { (x, y) };
     }
     write("target/film.rgba", frames).unwrap();
 }
@@ -246,24 +237,44 @@ fn main() {
         return film();
     }
     write("assets/glide.ico", ico(&[16, 20, 24, 32, 40, 48, 64, 256])).unwrap();
-    icon(256).save_png("docs/icon.png").unwrap();
+    sized(256).save_png("docs/icon.png").unwrap();
 
     // installer: tall picture for the first and last page, small one for the top of the others
     let mut side = Pixmap::new(328, 628).unwrap();
-    wallpaper(&mut side.as_mut(), Transform::from_row(0.8, 0.0, 0.0, 0.8, -330.0, -8.0));
-    cursor(&mut side, ARROW, GLASS, (92.0, 268.0), 5.6);
+    let all = Rect::from_xywh(0.0, 0.0, 328.0, 628.0).unwrap();
+    let back = gradient((0.0, 0.0), (120.0, 628.0), &[(0.0, hex(0x5A6475)), (0.35, hex(0x3D4554)), (1.0, hex(0x0C0D11))]);
+    side.fill_rect(all, &back, Transform::identity(), None);
+    // the same ribbon as in the app window
+    let mut p = PathBuilder::new();
+    p.move_to(170.0, 262.0);
+    p.cubic_to(270.0, 290.0, 336.0, 380.0, 306.0, 560.0);
+    p.cubic_to(300.0, 440.0, 240.0, 352.0, 136.0, 332.0);
+    p.close();
+    let light = |a| rgba(0xE9, 0xEE, 0xF4, a);
+    let ribbon = gradient((140.0, 262.0), (270.0, 560.0), &[(0.14, light(0.0)), (0.42, light(0.65)), (1.0, light(0.0))]);
+    side.fill_path(&p.finish().unwrap(), &ribbon, FillRule::Winding, Transform::identity(), None);
+    let arrow = shrink(&Pixmap::load_png("ui/big-glass.png").unwrap(), 256);
+    side.draw_pixmap(28, 130, arrow.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
     write("installer/side.bmp", bmp(&side)).unwrap();
     let mut top = Pixmap::new(300, 114).unwrap();
     top.fill(Color::WHITE);
-    top.draw_pixmap(214, 21, icon(72).as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+    top.draw_pixmap(214, 21, sized(72).as_ref(), &PixmapPaint::default(), Transform::identity(), None);
     write("installer/top.bmp", bmp(&top)).unwrap();
 
-    // the panel's buttons, three times their size on screen
-    for (m, name) in [(GLASS, "glass"), (METAL, "metal"), (INK, "ink"), (CLAY, "clay")] {
-        let mut p = Pixmap::new(120, 132).unwrap();
-        let look = Look { material: m, scale: 3.3, time: 0.0, behind: None, corner: (0.0, 0.0) };
-        Artist::new().draw(&mut p.as_mut(), &Glide::new(0.0, 0.0), (14.0, 8.0), &look);
-        p.save_png(format!("ui/{name}.png")).unwrap();
+    // every small size side by side, to check by eye
+    let mut p = Pixmap::new(420, 90).unwrap();
+    let mut x = 10;
+    for px in [72, 48, 40, 32, 24, 20, 16] {
+        p.draw_pixmap(x, 10, sized(px).as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+        x += px as i32 + 14;
+    }
+    p.save_png("target/icons.png").unwrap();
+
+    // the pictures in the app window and the panel; ui/big-glass.png comes from icon.rs
+    for (m, name) in [(METAL, "metal"), (INK, "ink"), (CLAY, "clay")] {
+        let mut p = Pixmap::new(1024, 1024).unwrap();
+        cursor(&mut p, ARROW, m, (188.0, 140.0), 19.6);
+        p.save_png(format!("ui/big-{name}.png")).unwrap();
     }
 
     // a close look at every material, for checking by eye and for the README
@@ -274,4 +285,14 @@ fn main() {
         cursor(&mut p, shape, material, (120.0 + i as f32 * 230.0, 400.0), 1.5);
     }
     p.save_png("docs/materials.png").unwrap();
+
+    // every shape it can take
+    let mut p = Pixmap::new(1200, 300).unwrap();
+    wallpaper(&mut p.as_mut(), Transform::from_row(1.0, 0.0, 0.0, 1.0, 0.0, -330.0));
+    let shapes = [ARROW, HAND, TEXT, LOADER, TICK, ZOOM_IN, ZOOM_OUT, OPEN, GRAB, MOVE, RESIZE_WE, RESIZE_NWSE, NO, CROSS, HELP, UP];
+    for (i, shape) in shapes.into_iter().enumerate() {
+        let down = if matches!(shape, ARROW | HAND | LOADER | TICK | HELP | UP) { -28.0 } else { 0.0 };
+        cursor(&mut p, shape, GLASS, (80.0 + (i % 8) as f32 * 148.0, 85.0 + (i / 8) as f32 * 135.0 + down), 2.4);
+    }
+    p.save_png("docs/cursors.png").unwrap();
 }

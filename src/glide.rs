@@ -51,10 +51,16 @@ const FEELS: [(f64, f64, f64, f64); 3] = [(9.0, 1.0, 0.4, 0.8), (4.6, 0.78, 0.55
 /// Glass, Metal, Ink, Clay: speed, damping, stretch, and how far a click squashes it.
 const WEIGHT: [(f64, f64, f64, f64); 4] = [(1.0, 1.0, 1.0, 0.84), (0.85, 1.2, 0.4, 0.93), (1.1, 0.92, 1.5, 0.78), (0.88, 1.15, 0.8, 0.62)];
 
-pub fn feel(feel: usize, material: usize, stretch: bool) -> Feel {
+/// The fastest a spring may be: in 2 ms steps anything stiffer would shake itself apart.
+const STIFFEST: f64 = 300.0;
+
+/// `strength` is how much glide: 1 is normal, 0 follows the mouse exactly.
+pub fn feel(feel: usize, material: usize, stretch: bool, strength: f64) -> Feel {
     let ((hz, damping, lead, wobble), (faster, damper, st, press)) = (FEELS[feel], WEIGHT[material]);
-    let stretch = if stretch { st } else { 0.0 };
-    Feel { hz: hz * faster, damping: damping * damper, lead, wobble: wobble * damper, stretch, press }
+    // gentler than one to one, or twice the strength would feel like steering a boat
+    let more = strength.powf(0.7);
+    let stretch = if stretch { st * more } else { 0.0 };
+    Feel { hz: hz * faster / more, damping: damping * damper, lead, wobble: wobble * damper, stretch, press }
 }
 
 const SNAP_SECS: f64 = 0.14;
@@ -145,7 +151,7 @@ impl Glide {
             (165.0, 1.0, 1.0)
         } else {
             let tight = 1.0 + 0.7 * (1.0 - (self.speed / 700.0).min(1.0));
-            (TAU * feel.hz * tight, feel.damping, feel.lead)
+            ((TAU * feel.hz * tight).min(STIFFEST), feel.damping, feel.lead)
         };
         let v = self.x.v.hypot(self.y.v) / i.scale;
         let moves = !i.calm && shape != LOADER && shape != TICK;
@@ -156,12 +162,15 @@ impl Glide {
 
         let (n, h) = substeps(dt);
         for _ in 0..n {
-            if i.calm {
+            if i.calm || feel.hz.is_infinite() {
                 (self.x, self.y) = (Spring::at(i.x), Spring::at(i.y));
-                self.size = Spring::at(i.size);
             } else {
                 self.x.step(i.x, self.target_v.0, w, z, lead, h);
                 self.y.step(i.y, self.target_v.1, w, z, lead, h);
+            }
+            if i.calm {
+                self.size = Spring::at(i.size);
+            } else {
                 self.size.to(i.size, 17.0, 0.62, h);
             }
             self.stretch[0].to(amount * axis.cos(), 27.0, feel.wobble, h);
@@ -194,6 +203,14 @@ impl Glide {
             && self.tone.still(self.targets[2], 0.01)
             && self.blend.iter().enumerate().all(|(n, b)| b.still((n == self.shown) as u8 as f64, 0.004))
     }
+}
+
+/// A slow, tiny swell while the mouse rests, given for how many seconds it has. It ends by itself after a
+/// minute, so that an unattended computer is left in peace.
+pub fn breath(still: f64) -> f64 {
+    const EACH: f64 = 4.0;
+    let t = still - 2.0;
+    if (0.0..EACH * 15.0).contains(&t) { 0.02 * (1.0 - (t / EACH * TAU).cos()) } else { 0.0 }
 }
 
 /// Notices the mouse being shaken: several fast changes of direction in a short time.
@@ -249,7 +266,7 @@ mod tests {
         for f in 0..3 {
             for m in 0..4 {
                 for hz in [30.0, 60.0, 144.0, 360.0] {
-                    let (g, _) = flick(&feel(f, m, true), 1.0 / hz);
+                    let (g, _) = flick(&feel(f, m, true, 1.0), 1.0 / hz);
                     assert!((g.x.x - 400.0).abs() < 0.05, "feel {f} material {m} at {hz} Hz: {}", g.x.x);
                     assert!(g.at_rest(), "feel {f} material {m} still moving at {hz} Hz");
                 }
@@ -259,8 +276,31 @@ mod tests {
 
     #[test]
     fn feels_are_clearly_different() {
-        let over = [0, 1, 2].map(|f| flick(&feel(f, 0, true), 1.0 / 144.0).1);
+        let over = [0, 1, 2].map(|f| flick(&feel(f, 0, true, 1.0), 1.0 / 144.0).1);
         assert!(over[0] < 1.5 && over[1] < 10.0 && over[2] > 12.0, "{over:?}");
+    }
+
+    #[test]
+    fn strength_goes_from_nothing_to_a_lot() {
+        let far = |s: f64| {
+            let mut g = Glide::new(0.0, 0.0);
+            (0..12).for_each(|n| g.step(&input(n as f64 * 40.0), &feel(1, 0, true, s), 1.0 / 144.0));
+            440.0 - g.x.x
+        };
+        assert_eq!(far(0.0), 0.0);
+        assert!(far(0.25) < far(1.0) * 0.6 && far(2.0) > far(1.0) * 1.2, "{} {} {}", far(0.25), far(1.0), far(2.0));
+        for (f, m, s) in (0..240).map(|n| (n % 3, n / 3 % 4, (n / 12 + 1) as f64 * 0.1)) {
+            for hz in [30.0, 144.0] {
+                let (g, over) = flick(&feel(f, m, true, s), 1.0 / hz);
+                assert!((g.x.x - 400.0).abs() < 1.0 && over < 200.0, "feel {f} material {m} strength {s} at {hz} Hz: {} {over}", g.x.x);
+            }
+        }
+    }
+
+    #[test]
+    fn breathing_starts_and_ends_softly() {
+        assert_eq!((breath(1.0), breath(2.0), breath(62.0), breath(1e6)), (0.0, 0.0, 0.0, 0.0));
+        assert!((breath(4.0) - 0.04).abs() < 1e-9 && breath(61.99) < 0.001);
     }
 
     #[test]
@@ -270,7 +310,7 @@ mod tests {
             let mut i = input(60.0);
             (i.clicked, i.held) = (true, true);
             for _ in 0..(0.06 * hz).ceil() as usize {
-                g.step(&i, &feel(2, 0, true), 1.0 / hz);
+                g.step(&i, &feel(2, 0, true, 1.0), 1.0 / hz);
                 i.clicked = false;
             }
             assert!((g.x.x - 60.0).abs() < 3.0, "{} at {hz} Hz", g.x.x);
@@ -284,7 +324,7 @@ mod tests {
         for size in [3.0, 0.5, 1.0] {
             i.size = size;
             for _ in 0..200 {
-                g.step(&i, &feel(1, 0, true), 0.007);
+                g.step(&i, &feel(1, 0, true, 1.0), 0.007);
             }
             assert!((g.size.x - size).abs() < 0.002 && g.at_rest());
         }
@@ -295,7 +335,7 @@ mod tests {
         let mut g = Glide::new(0.0, 0.0);
         let mut i = input(500.0);
         i.calm = true;
-        g.step(&i, &feel(2, 0, true), 0.016);
+        g.step(&i, &feel(2, 0, true, 1.0), 0.016);
         assert_eq!(g.x.x, 500.0);
     }
 

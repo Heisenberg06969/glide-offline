@@ -1,63 +1,16 @@
 //! What the badges report, and the click sounds.
 
-use crate::settings;
+use crate::fx::Part;
+use crate::shape::{GRAB, OPEN, ZOOM_IN, ZOOM_OUT};
+use crate::{mic, settings};
 use std::ptr::null_mut;
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-use std::time::Duration;
-use windows::Win32::Media::Audio::{Endpoints::IAudioEndpointVolume, IMMDeviceEnumerator, MMDeviceEnumerator, eCapture, eCommunications};
-use windows::Win32::System::Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
 use windows_sys::Win32::Globalization::*;
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::Media::Audio::*;
 use windows_sys::Win32::System::DataExchange::GetClipboardSequenceNumber;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
-
-/// The microphone was muted while Glide was running.
-static MUTED: AtomicBool = AtomicBool::new(false);
-static FLIP_MIC: AtomicBool = AtomicBool::new(false);
-
-pub fn flip_mic() {
-    FLIP_MIC.store(true, Relaxed);
-}
-
-/// Mutes, unmutes and watches the microphone. It is never listened to.
-pub fn watch_mic() {
-    std::thread::spawn(|| {
-        unsafe { _ = CoInitializeEx(None, COINIT_MULTITHREADED) };
-        let mut before = None;
-        let mut n = 0u32;
-        loop {
-            std::thread::sleep(Duration::from_millis(80));
-            let flip = FLIP_MIC.swap(false, Relaxed);
-            n += 1;
-            if !flip && (n % 10 != 0 || !settings::is(settings::MIC)) {
-                continue;
-            }
-            // asked for afresh each time, because people plug in headsets
-            let now = microphone().and_then(|mic| unsafe {
-                if flip {
-                    mic.SetMute(!mic.GetMute()?.as_bool(), std::ptr::null())?;
-                }
-                mic.GetMute()
-            });
-            let now = now.ok().map(|m| m.as_bool());
-            // a microphone that has been muted all along is not news
-            if now != before {
-                MUTED.store(now == Some(true) && before == Some(false), Relaxed);
-                before = now;
-            }
-        }
-    });
-}
-
-fn microphone() -> windows::core::Result<IAudioEndpointVolume> {
-    unsafe {
-        let all: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
-        all.GetDefaultAudioEndpoint(eCapture, eCommunications)?.Activate(CLSCTX_ALL, None)
-    }
-}
 
 /// Things worth a badge, collected ten times a second.
 #[derive(Default)]
@@ -74,7 +27,7 @@ impl News {
         News { clipboard: unsafe { GetClipboardSequenceNumber() }, ..News::default() }
     }
 
-    pub fn parts(&mut self, now: f64) -> Vec<(bool, String)> {
+    pub fn parts(&mut self, now: f64) -> Vec<Part> {
         // only the counter that goes up on every copy; what was copied is never read
         let clipboard = unsafe { GetClipboardSequenceNumber() };
         if clipboard != self.clipboard {
@@ -88,12 +41,18 @@ impl News {
             self.language = language;
         }
         let caps = unsafe { GetKeyState(VK_CAPITAL as i32) } & 1 != 0;
+        // 0 off, 1 only when muted, 2 always while something uses it
+        let mic = match mic::state() {
+            mic::MUTED if settings::is(settings::MIC) => Some(true),
+            mic::LIVE if settings::get(settings::MIC) == 2 => Some(false),
+            _ => None,
+        };
         let all = [
-            (now < self.done_until, false, "Focus done"),
-            (now < self.copied_until && settings::is(settings::COPIED), false, "Copied"),
-            (MUTED.load(Relaxed) && settings::is(settings::MIC), true, "Muted"),
-            (caps && settings::is(settings::CAPS), false, "Caps"),
-            (now < self.language_until && settings::is(settings::LANG), false, &self.language),
+            (now < self.done_until, None, "Focus done"),
+            (now < self.copied_until && settings::is(settings::COPIED), None, "Copied"),
+            (mic.is_some(), mic, if mic == Some(true) { "Muted" } else { "Live" }),
+            (caps && settings::is(settings::CAPS), None, "Caps"),
+            (now < self.language_until && settings::is(settings::LANG), None, &self.language),
         ];
         all.into_iter().filter(|p| p.0).map(|p| (p.1, p.2.to_string())).collect()
     }
@@ -141,9 +100,10 @@ pub fn click(material: usize) {
     unsafe { PlaySoundW(wav.as_ptr() as _, null_mut(), SND_MEMORY | SND_ASYNC | SND_NODEFAULT) };
 }
 
-/// The magnifier that Chrome, Edge and apps made with them show over a picture you can zoom.
-/// Windows has no such cursor and each browser numbers it differently, so it is known by its look.
-const MAGNIFIER: [&[u8; 16]; 16] = [
+/// Cursors that Chrome, Edge and apps made with them bring along. Windows has no such cursors and each
+/// browser numbers them differently, so they are known by their look: # dark, o light, . empty, + in between.
+const FOREIGN: [(usize, &[&[u8]]); 4] = [(ZOOM_IN, &MAGNIFIER_IN), (ZOOM_OUT, &MAGNIFIER_OUT), (OPEN, &OPEN_HAND), (GRAB, &GRABBING_HAND)];
+const MAGNIFIER_IN: [&[u8]; 16] = [
     b"....####........",
     b"..##oooo##......",
     b".#oooooooo#.....",
@@ -161,29 +121,95 @@ const MAGNIFIER: [&[u8; 16]; 16] = [
     b".............###",
     b"..............#.",
 ];
+const MAGNIFIER_OUT: [&[u8]; 16] = [
+    b"....####........",
+    b"..##oooo##......",
+    b".#oooooooo#.....",
+    b".#oooooooo#.....",
+    b"#oooooooooo#....",
+    b"#oo######oo#....",
+    b"#oo######oo#....",
+    b"#oooooooooo#....",
+    b".#oooooooo#.....",
+    b".#oooooooo#.....",
+    b"..##oooo####....",
+    b"....####..###...",
+    b"...........###..",
+    b"............###.",
+    b".............###",
+    b"..............#.",
+];
+const OPEN_HAND: [&[u8]; 21] = [
+    b".....................",
+    b".....................",
+    b".....................",
+    b"............##.......",
+    b"........##.#oo###....",
+    b".......#oo##oo#+o#...",
+    b".......#oo++oo#oo#...",
+    b".......#+o++oo#oo###.",
+    b"........#oo+oo#oo#+o#",
+    b"........#oo+oo+oo#oo#",
+    b"........#oo+oo+oo#o+#",
+    b"....###.#oooooooo+o.#",
+    b"...#oo.#+oooooooooo#.",
+    b"...#oooo.oooooooooo#.",
+    b"....#oooo#oooooooo+#.",
+    b".....#oooooooooooo#..",
+    b"......#ooooooooooo#..",
+    b".......#ooooooooo#...",
+    b"........#oooooooo#...",
+    b"........#ooooooo#....",
+    b".........#######.....",
+];
+const GRABBING_HAND: [&[u8]; 21] = [
+    b"....................",
+    b"....................",
+    b"....................",
+    b"....................",
+    b"....................",
+    b"....................",
+    b"....................",
+    b"............##......",
+    b".........##+oo###...",
+    b"........#oo+oo+oo#..",
+    b"........#oo+oo+oo##.",
+    b"........#oooooooo+o#",
+    b".......#+oooooooooo#",
+    b"......#o.oooooooooo#",
+    b"......#oo#oooooooo+#",
+    b"......#ooooooooooo#.",
+    b"......#ooooooooooo#.",
+    b".......#ooooooooo#..",
+    b"........#oooooooo#..",
+    b"........#ooooooo#...",
+    b".........#######....",
+];
 
-/// Some(true) for zoom in, Some(false) for zoom out. Takes 32 by 32 pixels drawn over mid grey.
-fn magnifier(px: &[u32; 1024]) -> Option<bool> {
-    let (mut plus, mut minus) = (0, 0);
-    for (i, p) in px.iter().enumerate() {
-        let (x, y) = (i % 32, i / 32);
-        let want = if x < 16 && y < 16 { MAGNIFIER[y][x] } else { b'.' };
+/// How many of 32 by 32 pixels, drawn over mid grey, differ from one of the pictures above.
+fn differs(px: &[u32; 1024], picture: &[&[u8]]) -> usize {
+    let wrong = |(i, p): (usize, &u32)| {
+        let want = picture.get(i / 32).and_then(|row| row.get(i % 32)).unwrap_or(&b'.');
         let is = match p >> 8 & 255 {
             0..64 => b'#',
             193.. => b'o',
             _ => b'.',
         };
-        plus += (is != want) as u32;
-        let upright = (5..7).contains(&x) && matches!(y, 3 | 4 | 7 | 8);
-        minus += (is != if upright { b'o' } else { want }) as u32;
-    }
-    // ponytail: strict, so a round cursor is never taken for a lens. At 300% scaling Windows blurs it too
-    // much and the normal cursor stays; compare at the full size if someone misses it there.
-    (plus.min(minus) <= 24).then_some(plus < minus)
+        is != *want && *want != b'+'
+    };
+    px.iter().enumerate().filter(|&p| wrong(p)).count()
+}
+
+/// Which of our shapes a browser's cursor stands for.
+fn foreign(px: &[u32; 1024]) -> Option<usize> {
+    let best = FOREIGN.iter().map(|f| (differs(px, f.1), f.0)).min()?;
+    // ponytail: strict, so that nothing else is taken for one of these. At 300% scaling Windows blurs them too
+    // much and the normal cursor stays; compare at the full size if someone misses them there.
+    (best.0 <= if best.1 >= OPEN { 44 } else { 24 }).then_some(best.1)
 }
 
 /// Looks at a cursor that is not one of Windows' own.
-pub fn zoom(cursor: HCURSOR) -> Option<bool> {
+pub fn stranger(cursor: HCURSOR) -> Option<usize> {
     unsafe {
         let mut info: BITMAPINFO = std::mem::zeroed();
         info.bmiHeader = BITMAPINFOHEADER { biSize: 40, biWidth: 32, biHeight: -32, biPlanes: 1, biBitCount: 32, ..std::mem::zeroed() };
@@ -198,7 +224,7 @@ pub fn zoom(cursor: HCURSOR) -> Option<bool> {
         px.fill(0x808080);
         let drawn = DrawIconEx(dc, 0, 0, cursor, 32, 32, 0, null_mut(), DI_NORMAL) != 0;
         GdiFlush();
-        let found = if drawn { magnifier(px) } else { None };
+        let found = if drawn { foreign(px) } else { None };
         SelectObject(dc, old);
         DeleteObject(bitmap);
         DeleteDC(dc);
@@ -211,10 +237,10 @@ mod tests {
     use super::*;
 
     /// Checks against a real browser, at the sizes Windows scales cursors to. Run by hand:
-    /// GLIDE_BROWSER="path to chrome.dll" cargo test magnifier -- --ignored --nocapture
+    /// GLIDE_BROWSER="path to chrome.dll" cargo test foreign -- --ignored --nocapture
     #[test]
     #[ignore = "needs a browser"]
-    fn only_the_magnifier_is_taken_for_one() {
+    fn foreign_cursors_are_told_apart() {
         use windows_sys::Win32::System::LibraryLoader::*;
         let path: Vec<u16> = std::env::var("GLIDE_BROWSER").unwrap().encode_utf16().chain([0]).collect();
         unsafe {
@@ -222,10 +248,10 @@ mod tests {
             assert!(!dll.is_null());
             for size in [32, 40, 48, 64] {
                 let all = (1..=u16::MAX as usize).map(|id| LoadImageW(dll, id as _, IMAGE_CURSOR, size, size, 0)).filter(|c| !c.is_null());
-                let found: Vec<_> = all.map(zoom).collect();
-                let count = |k| found.iter().filter(|f| **f == Some(k)).count();
-                println!("{size}: {} cursors, {} in, {} out", found.len(), count(true), count(false));
-                assert_eq!((count(true), count(false)), (1, 1), "at {size}");
+                let found: Vec<_> = all.map(stranger).collect();
+                let count = FOREIGN.map(|f| found.iter().filter(|s| **s == Some(f.0)).count());
+                println!("{size}: {} cursors, {count:?}", found.len());
+                assert_eq!(count, [1; 4], "at {size}");
             }
         }
     }
