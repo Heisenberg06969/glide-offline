@@ -80,6 +80,9 @@ fn main() {
             return panel(&["--window"]); // opened a second time: they are looking for the window
         }
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        // While an administrator's program is in front, Windows can take us for hung. It then covers our windows
+        // with a frozen copy ("Ghost") that is not see-through: a black box around the cursor.
+        DisableProcessWindowsGhosting();
         // Without the guard a crash could leave no cursor at all, so no guard means no Glide.
         let guard = std::env::current_exe().and_then(|exe| {
             let id = std::process::id().to_string();
@@ -152,6 +155,19 @@ unsafe fn flip_focus(hwnd: HWND) {
     unsafe { focus(hwnd, minutes as u64 * 60) };
 }
 
+/// Takes the shortcuts, except those that type a letter on this keyboard.
+unsafe fn shortcuts(hwnd: HWND, layout: HKL) {
+    let keys = [('G' as u16, MOD_NOREPEAT), (VK_OEM_PLUS, 0), (VK_OEM_MINUS, 0), ('F' as u16, MOD_NOREPEAT), ('M' as u16, MOD_NOREPEAT)];
+    for (id, (key, repeat)) in (1..).zip(keys) {
+        unsafe {
+            UnregisterHotKey(hwnd, id);
+            if !sense::types_a_letter(key, layout) {
+                RegisterHotKey(hwnd, id, MOD_CONTROL | MOD_ALT | repeat, key as u32);
+            }
+        }
+    }
+}
+
 unsafe fn run() {
     unsafe {
         let instance = GetModuleHandleW(null());
@@ -171,12 +187,6 @@ unsafe fn run() {
         // raw mouse input wakes us from sleep; the position itself is read each frame
         let mouse = RAWINPUTDEVICE { usUsagePage: 1, usUsage: 2, dwFlags: RIDEV_INPUTSINK, hwndTarget: hwnd };
         RegisterRawInputDevices(&mouse, 1, size_of::<RAWINPUTDEVICE>() as u32);
-        let keys = MOD_CONTROL | MOD_ALT;
-        RegisterHotKey(hwnd, 1, keys | MOD_NOREPEAT, 'G' as u32);
-        RegisterHotKey(hwnd, 2, keys, VK_OEM_PLUS as u32);
-        RegisterHotKey(hwnd, 3, keys, VK_OEM_MINUS as u32);
-        RegisterHotKey(hwnd, 4, keys | MOD_NOREPEAT, 'F' as u32);
-        RegisterHotKey(hwnd, 5, keys | MOD_NOREPEAT, 'M' as u32);
         TASKBAR_CREATED.store(RegisterWindowMessageW(w!("TaskbarCreated")), Relaxed);
         let mut artist = Artist::new();
         ICON.store(tray_icon() as isize, Relaxed);
@@ -221,6 +231,7 @@ unsafe fn run() {
         let mut stranger = (null_mut(), None);
         let mut ask_at = 60.0;
         let mut was_at = (0, 0);
+        let mut keyboard = null_mut();
         let (mut snip, mut kept) = (sense::Snip::default(), sense::Kept::default());
         // when the mouse last did something, how far the cursor has swollen, and how visible it is
         let (mut stirred, mut swell, mut fade, mut video) = ((0.0, (0, 0)), 0.0, 1.0f64, false);
@@ -257,6 +268,11 @@ unsafe fn run() {
             }
             if now - checked > 0.1 {
                 checked = now;
+                let layout = sense::layout();
+                if !layout.is_null() && layout != keyboard {
+                    keyboard = layout;
+                    shortcuts(hwnd, layout);
+                }
                 covered = out_of_reach(at);
                 calm = animations_off();
                 video = is(settings::VIDEO) && video_playing();

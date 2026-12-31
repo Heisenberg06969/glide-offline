@@ -82,6 +82,8 @@ One window with every option, and a small panel near the clock. Both follow Wind
 | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>F</kbd> | Start or stop the focus timer |
 | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>M</kbd> | Mute or unmute the microphone |
 
+On some keyboards one of these types a letter or a common sign, such as <kbd>AltGr</kbd> + <kbd>+</kbd> for `]` in Italian. Glide leaves that shortcut to your keyboard. Everything here except the microphone is also in the menu of the icon near the clock.
+
 ## Privacy
 
 Nothing about you leaves your PC.
@@ -104,7 +106,7 @@ I believe these are false alarms. Glide is new and not code-signed, and it does 
 You do not have to take my word for it. All the code is here, and you can [build it yourself](#build-it-yourself). To check that your download is the real 1.2.0, run this in PowerShell, in the folder you saved it to:
 
 ```powershell
-Get-FileHash .\Glide_1.2.1_setup.exe
+Get-FileHash .\Glide_1.2.2_setup.exe
 ```
 
 It should show `1D2DBD746842240BCC1B5E43895BA2411B1C33D94639B2C88DEC5D18195ACF9B`. Please keep your antivirus on, and download Glide only from this page.

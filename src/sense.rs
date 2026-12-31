@@ -195,10 +195,43 @@ impl News {
     }
 }
 
+/// The keyboard layout of the window in front. Null when Windows does not say, as for some consoles.
+pub fn layout() -> HKL {
+    unsafe { GetKeyboardLayout(GetWindowThreadProcessId(GetForegroundWindow(), null_mut())) }
+}
+
+/// Whether people need Ctrl+Alt with this key for typing. AltGr is Ctrl+Alt to Windows, so on an Italian keyboard
+/// a shortcut on Ctrl+Alt+Plus would take away the "]". Rare signs do not count: on US International these keys
+/// type ×, ¥ and µ, and the shortcuts are worth more.
+pub fn types_a_letter(key: VIRTUAL_KEY, layout: HKL) -> bool {
+    match typed(key, layout) {
+        Ok(text) => text.chars().any(|c| c.is_ascii_graphic() || c.is_alphabetic() && c != 'µ'),
+        Err(_) => true,
+    }
+}
+
+struct Accent;
+
+/// What Ctrl+Alt with this key types, or an accent that waits for its letter.
+fn typed(key: VIRTUAL_KEY, layout: HKL) -> Result<String, Accent> {
+    let mut held = [0u8; 256];
+    for k in [VK_CONTROL, VK_LCONTROL, VK_MENU, VK_RMENU] {
+        held[k as usize] = 0x80;
+    }
+    let mut text = [0u16; 8];
+    let n = unsafe {
+        let scan = MapVirtualKeyExW(key as u32, MAPVK_VK_TO_VSC, layout);
+        // 4: leave alone what is being typed right now
+        ToUnicodeEx(key as u32, scan, held.as_ptr(), text.as_mut_ptr(), text.len() as i32, 4, layout)
+    };
+    let n = usize::try_from(n).map_err(|_| Accent)?;
+    Ok(String::from_utf16_lossy(&text[..n.min(text.len())]))
+}
+
 /// Keyboard language of the window being typed in, such as "EN".
 fn language() -> String {
     unsafe {
-        let layout = GetKeyboardLayout(GetWindowThreadProcessId(GetForegroundWindow(), null_mut()));
+        let layout = layout();
         let mut name = [0u16; 9];
         let n = GetLocaleInfoW(layout as usize as u32 & 0xFFFF, LOCALE_SISO639LANGNAME, name.as_mut_ptr(), 9);
         String::from_utf16_lossy(&name[..(n - 1).max(0) as usize]).to_uppercase()
@@ -390,6 +423,35 @@ mod tests {
                 println!("{size}: {} cursors, {count:?}", found.len());
                 assert_eq!(count, [1; 4], "at {size}");
             }
+        }
+    }
+
+    /// Loads other keyboards for a moment: `cargo test -- --ignored letters --nocapture`
+    #[test]
+    #[ignore = "loads keyboards that may not be installed"]
+    fn shortcuts_never_take_letters_away() {
+        let keys = [('G', 'G' as u16), ('+', VK_OEM_PLUS), ('-', VK_OEM_MINUS), ('F', 'F' as u16), ('M', 'M' as u16)];
+        let mut before = [null_mut(); 64];
+        let n = unsafe { GetKeyboardLayoutList(64, before.as_mut_ptr()) } as usize;
+        let taken = |id: &str| {
+            let name: Vec<u16> = id.encode_utf16().chain([0]).collect();
+            let layout = unsafe { LoadKeyboardLayoutW(name.as_ptr(), KLF_NOTELLSHELL) };
+            let found: String = keys.iter().filter(|k| types_a_letter(k.1, layout)).map(|k| k.0).collect();
+            let all = keys.map(|k| (k.0, typed(k.1, layout).unwrap_or("accent".into())));
+            let all: Vec<_> = all.iter().filter(|k| !k.1.is_empty()).collect();
+            if !before[..n].contains(&layout) {
+                unsafe { UnloadKeyboardLayout(layout) };
+            }
+            println!("{id}: given up {found:?} of {all:?}");
+            found
+        };
+        assert_eq!(taken("00000409"), ""); // US
+        assert_eq!(taken("00020409"), ""); // US International, only rare signs
+        assert!(taken("00000410").contains('+')); // Italian: ]
+        assert!(taken("0000040a").contains('+')); // Spanish: ]
+        assert_eq!(taken("00000407"), "+"); // German: ~, while the µ on M is rare
+        for id in ["00000405", "0000040c", "00000415", "0000040e", "00000416", "00000816", "0000041f", "00000809", "00000445", "00000439"] {
+            taken(id);
         }
     }
 
