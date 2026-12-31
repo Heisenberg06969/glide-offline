@@ -1,7 +1,7 @@
 //! What the badges report, and the click sounds.
 
 use crate::fx::Part;
-use crate::shape::{GRAB, OPEN, ZOOM_IN, ZOOM_OUT};
+use crate::shape::{ALIAS, CELL, COL_RESIZE, COPY, GRAB, OPEN, ROW_RESIZE, ZOOM_IN, ZOOM_OUT};
 use crate::{mic, settings};
 use std::borrow::Cow;
 use std::ptr::null_mut;
@@ -300,7 +300,129 @@ pub fn click(material: usize) {
 
 /// Cursors that Chrome, Edge and apps made with them bring along. Windows has no such cursors and each
 /// browser numbers them differently, so they are known by their look: # dark, o light, . empty, + in between.
-const FOREIGN: [(usize, &[&[u8]]); 4] = [(ZOOM_IN, &MAGNIFIER_IN), (ZOOM_OUT, &MAGNIFIER_OUT), (OPEN, &OPEN_HAND), (GRAB, &GRABBING_HAND)];
+const FOREIGN: [(usize, &[&[u8]], usize); 9] = [
+    (ZOOM_IN, &MAGNIFIER_IN, 24),
+    (ZOOM_OUT, &MAGNIFIER_OUT, 24),
+    (OPEN, &OPEN_HAND, 44),
+    (GRAB, &GRABBING_HAND, 44),
+    (CELL, &CELL_CROSS, 24),
+    (COPY, &COPY_ARROW, 18),
+    (ALIAS, &ALIAS_ARROW, 18),
+    (COL_RESIZE, &COL_RESIZE_MASK, 24),
+    (ROW_RESIZE, &ROW_RESIZE_MASK, 24),
+];
+/// Monochrome XOR masks (drawn as 0x7F7F7F over the 0x808080 scratch canvas).
+const COL_RESIZE_MASK: [&[u8]; 17] = [
+    b".........x.x.........",
+    b".........x.x.........",
+    b".........x.x.........",
+    b".........x.x.........",
+    b".........x.x.........",
+    b"...x.....x.x.....x...",
+    b"..xx.....x.x.....xx..",
+    b".xx......x.x......xx.",
+    b"xxxxxxx..x.x..xxxxxxx",
+    b".xx......x.x......xx.",
+    b"..xx.....x.x.....xx..",
+    b"...x.....x.x.....x...",
+    b".........x.x.........",
+    b".........x.x.........",
+    b".........x.x.........",
+    b".........x.x.........",
+    b".........x.x.........",
+];
+const ROW_RESIZE_MASK: [&[u8]; 21] = [
+    b"........x........",
+    b".......xxx.......",
+    b"......xxxxx......",
+    b".....xx.x.xx.....",
+    b"........x........",
+    b"........x........",
+    b"........x........",
+    b".................",
+    b".................",
+    b"xxxxxxxxxxxxxxxxx",
+    b".................",
+    b"xxxxxxxxxxxxxxxxx",
+    b".................",
+    b".................",
+    b"........x........",
+    b"........x........",
+    b"........x........",
+    b".....xx.x.xx.....",
+    b"......xxxxx......",
+    b".......xxx.......",
+    b"........x........",
+];
+const CELL_CROSS: [&[u8]; 15] = [
+    b"....######.....",
+    b"....#oooo##....",
+    b"....#oooo##....",
+    b"....#oooo##....",
+    b"#####oooo#####.",
+    b"#oooooooooooo##",
+    b"#oooooooooooo##",
+    b"#oooooooooooo##",
+    b"#oooooooooooo##",
+    b"#####oooo######",
+    b".####oooo######",
+    b"....#oooo##....",
+    b"....#oooo##....",
+    b"....#######....",
+    b".....######....",
+];
+const COPY_ARROW: [&[u8]; 24] = [
+    b"......................",
+    b"......................",
+    b"......................",
+    b"..................o...",
+    b".......##........o#o..",
+    b".......#o#......oo#oo.",
+    b".......#oo#....o#####o",
+    b".......#ooo#....oo#oo.",
+    b".......#oooo#....o#o..",
+    b".......#ooooo#....o...",
+    b".......#oooooo#.......",
+    b".......#ooooooo#......",
+    b".......#oooooooo#.....",
+    b".......#ooooooooo#....",
+    b".......#oooooo#####...",
+    b".......#ooo#oo#.......",
+    b".......#oo##oo#.......",
+    b".......#o#.##oo#......",
+    b".......##...#oo#......",
+    b".......#.....#oo#.....",
+    b".............#oo#.....",
+    b"..............#oo#....",
+    b"..............#oo#....",
+    b"...............##.....",
+];
+const ALIAS_ARROW: [&[u8]; 24] = [
+    b"......................",
+    b"......................",
+    b"................oooooo",
+    b"................o####o",
+    b".......##........o###o",
+    b".......#o#......o####o",
+    b".......#oo#....o###o#o",
+    b".......#ooo#...o##o.oo",
+    b".......#oooo#..o#o....",
+    b".......#ooooo#..o#o...",
+    b".......#oooooo#..oo...",
+    b".......#ooooooo#......",
+    b".......#oooooooo#.....",
+    b".......#ooooooooo#....",
+    b".......#oooooo#####...",
+    b".......#ooo#oo#.......",
+    b".......#oo##oo#.......",
+    b".......#o#.##oo#......",
+    b".......##...#oo#......",
+    b".......#.....#oo#.....",
+    b".............#oo#.....",
+    b"..............#oo#....",
+    b"..............#oo#....",
+    b"...............##.....",
+];
 const MAGNIFIER_IN: [&[u8]; 16] = [
     b"....####........",
     b"..##oooo##......",
@@ -388,9 +510,10 @@ const GRABBING_HAND: [&[u8]; 21] = [
 fn differs(px: &[u32; 1024], picture: &[&[u8]]) -> usize {
     let wrong = |(i, p): (usize, &u32)| {
         let want = picture.get(i / 32).and_then(|row| row.get(i % 32)).unwrap_or(&b'.');
-        let is = match p >> 8 & 255 {
-            0..64 => b'#',
-            193.. => b'o',
+        let is = match (*p & 0xFFFFFF, *p >> 8 & 255) {
+            (0x7F7F7F, _) => b'x',
+            (_, 0..64) => b'#',
+            (_, 193..) => b'o',
             _ => b'.',
         };
         is != *want && *want != b'+'
@@ -400,10 +523,10 @@ fn differs(px: &[u32; 1024], picture: &[&[u8]]) -> usize {
 
 /// Which of our shapes a browser's cursor stands for.
 fn foreign(px: &[u32; 1024]) -> Option<usize> {
-    let best = FOREIGN.iter().map(|f| (differs(px, f.1), f.0)).min()?;
+    let best = FOREIGN.iter().map(|f| (differs(px, f.1), f.0, f.2)).min()?;
     // ponytail: strict, so that nothing else is taken for one of these. At 300% scaling Windows blurs them too
     // much and the normal cursor stays; compare at the full size if someone misses them there.
-    (best.0 <= if best.1 >= OPEN { 44 } else { 24 }).then_some(best.1)
+    (best.0 <= best.2).then_some(best.1)
 }
 
 /// Looks at a cursor that is not one of Windows' own.
@@ -449,7 +572,7 @@ mod tests {
                 let found: Vec<_> = all.map(stranger).collect();
                 let count = FOREIGN.map(|f| found.iter().filter(|s| **s == Some(f.0)).count());
                 println!("{size}: {} cursors, {count:?}", found.len());
-                assert_eq!(count, [1; 4], "at {size}");
+                assert_eq!(count, [1; 9], "at {size}");
             }
         }
     }

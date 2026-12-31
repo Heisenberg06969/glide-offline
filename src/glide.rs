@@ -1,6 +1,6 @@
 //! The motion: where the drawn cursor is, given where the real one is. No Windows code here.
 
-use crate::shape::{ARROW, DROP, LOADER, SHAPES, TEXT, TICK};
+use crate::shape::{ARROW, DROP, LOADER, PROGRESS, SHAPES, TEXT, TICK};
 use std::f64::consts::TAU;
 
 #[derive(Clone, Copy, Default, Debug)]
@@ -193,6 +193,7 @@ impl Glide {
     /// Nothing visible would change next frame, so the app can sleep.
     pub fn at_rest(&self) -> bool {
         self.shown != LOADER
+            && self.shown != PROGRESS
             && self.droplet <= 0.0
             && self.snap <= 0.0
             && self.x.still(self.target.0, 0.05)

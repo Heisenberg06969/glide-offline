@@ -199,7 +199,7 @@ unsafe fn run() {
 
         let known = [
             (IDC_ARROW, ARROW),
-            (IDC_APPSTARTING, ARROW),
+            (IDC_APPSTARTING, PROGRESS),
             (IDC_HAND, HAND),
             (IDC_IBEAM, TEXT),
             (IDC_WAIT, LOADER),

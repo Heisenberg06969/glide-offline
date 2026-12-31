@@ -25,7 +25,14 @@ pub const UP: usize = 16;
 /// A browser's open hand, and the same hand holding something.
 pub const OPEN: usize = 17;
 pub const GRAB: usize = 18;
-pub const SHAPES: usize = 19;
+/// Arrow with a spinner (IDC_APPSTARTING), spreadsheet cell cross, copy (+), and alias (shortcut).
+pub const PROGRESS: usize = 19;
+pub const CELL: usize = 20;
+pub const COPY: usize = 21;
+pub const ALIAS: usize = 22;
+pub const COL_RESIZE: usize = 23;
+pub const ROW_RESIZE: usize = 24;
+pub const SHAPES: usize = 25;
 
 pub const GLASS: usize = 0;
 pub const METAL: usize = 1;
@@ -57,7 +64,9 @@ const PATHS: [&str; 8] = [
 const ARM: &str =
     "-1.9 -1.9 L -1.9 -8.2 L -4.4 -8.2 Q -6 -8.4 -4.9 -9.6 L -1 -13.6 Q 0 -14.6 1 -13.6 L 4.9 -9.6 Q 6 -8.4 4.4 -8.2 L 1.9 -8.2 L 1.9 -1.9";
 const HAIR: &str = "-1.3 -1.3 L -1.3 -12 Q -1.3 -13.2 0 -13.2 Q 1.3 -13.2 1.3 -12 L 1.3 -1.3";
+const CELL_ARM: &str = "-3.2 -3.2 L -3.2 -10.5 Q -3.2 -11.5 -2.2 -11.5 L 2.2 -11.5 Q 3.2 -11.5 3.2 -10.5 L 3.2 -3.2";
 const RESIZE: &str = "M -13 0 L -7.4 -5.6 Q -5.5 -7 -5.5 -4.6 L -5.5 -2 L 5.5 -2 L 5.5 -4.6 Q 5.5 -7 7.4 -5.6 L 13 0 L 7.4 5.6 Q 5.5 7 5.5 4.6 L 5.5 2 L -5.5 2 L -5.5 4.6 Q -5.5 7 -7.4 5.6 L -13 0";
+const COL_BAR: &str = "M -13 0 L -7.4 -5.2 Q -5.6 -6.5 -5.6 -4.2 L -5.6 -1.6 L -1.8 -1.6 L -1.8 -11 Q -1.8 -12.6 0 -12.6 Q 1.8 -12.6 1.8 -11 L 1.8 -1.6 L 5.6 -1.6 L 5.6 -4.2 Q 5.6 -6.5 7.4 -5.2 L 13 0 L 7.4 5.2 Q 5.6 6.5 5.6 4.2 L 5.6 1.6 L 1.8 1.6 L 1.8 11 Q 1.8 12.6 0 12.6 Q -1.8 12.6 -1.8 11 L -1.8 1.6 L -5.6 1.6 L -5.6 4.2 Q -5.6 6.5 -7.4 5.2 L -13 0";
 
 /// Loader character for each material: length, how much it breathes, thickness, speed.
 const FLOW: [(f32, f32, f32, f32); 5] =
@@ -102,7 +111,7 @@ fn outline(d: &str) -> Outline {
 }
 
 /// A quarter, repeated all the way around.
-fn four(quarter: &str) -> Outline {
+fn four(quarter: &str, close: &str) -> Outline {
     let mut path = String::new();
     for turn in 0..4 {
         path += if turn == 0 { "M " } else { "L " };
@@ -117,7 +126,7 @@ fn four(quarter: &str) -> Outline {
             path += &format!("{x} {y} ");
         }
     }
-    outline(&(path + "L -1.3 -1.3"))
+    outline(&(path + "L " + close))
 }
 
 /// Middle of the help bubble. Its point is the hot spot.
@@ -393,6 +402,7 @@ pub struct Look<'a> {
 impl Artist {
     pub fn new() -> Self {
         let r = outline(RESIZE);
+        let col = outline(COL_BAR);
         let p = PATHS.map(outline);
         let [lens, disc, bubble] = round();
         Artist {
@@ -409,13 +419,19 @@ impl Artist {
                 p[4],
                 lens,
                 lens,
-                four(ARM),
+                four(ARM, "-1.9 -1.9"),
                 disc,
-                four(HAIR),
+                four(HAIR, "-1.3 -1.3"),
                 bubble,
                 p[5],
                 p[6],
                 p[7],
+                p[0],
+                four(CELL_ARM, "-3.2 -3.2"),
+                p[0],
+                p[0],
+                col,
+                turned(col, 90.0),
             ],
             inside: None,
             outside: None,
@@ -448,9 +464,10 @@ impl Artist {
     /// The ring and the plus or minus on the magnifier, where the plus folds into a minus. Also the bar across
     /// "not allowed" and the question mark on "help".
     fn sign(out: &mut PixmapMut, g: &Glide, at: (f32, f32), look: &Look) {
-        let [plus, minus, no, help] = [ZOOM_IN, ZOOM_OUT, NO, HELP].map(|s| (g.blend[s].x as f32).clamp(0.0, 1.0));
+        let [plus, minus, no, help, progress, copy, alias] =
+            [ZOOM_IN, ZOOM_OUT, NO, HELP, PROGRESS, COPY, ALIAS].map(|s| (g.blend[s].x as f32).clamp(0.0, 1.0));
         let zoom = (plus + minus).min(1.0);
-        if zoom.max(no).max(help) < 0.02 {
+        if zoom.max(no).max(help).max(progress).max(copy).max(alias) < 0.02 {
             return;
         }
         let place = Self::place(g, at, look.scale);
@@ -462,7 +479,14 @@ impl Artist {
             CONTRAST => mix(rgba(255, 255, 255, 1.0), rgba(0, 0, 0, 1.0), t),
             _ => mix(rgba(22, 22, 26, 1.0), rgba(255, 255, 255, 1.0), t),
         };
-        let mut line = |points: &[(f32, f32)], width: f32, alpha: f32| {
+        let badge_bg = match look.material {
+            METAL => rgba(242, 246, 250, 0.96),
+            INK => mix(rgba(53, 9, 31, 0.96), rgba(255, 240, 236, 0.96), t),
+            CLAY => rgba(255, 232, 218, 0.96),
+            CONTRAST => mix(rgba(0, 0, 0, 1.0), rgba(255, 255, 255, 1.0), t),
+            _ => mix(rgba(255, 255, 255, 0.92), rgba(28, 30, 36, 0.88), t),
+        };
+        let line = |out: &mut PixmapMut, points: &[(f32, f32)], width: f32, alpha: f32| {
             if alpha < 0.02 {
                 return;
             }
@@ -478,20 +502,36 @@ impl Artist {
                 out.stroke_path(&path, &solid(color), &stroke, Transform::identity(), None);
             }
         };
+        let badge_disc = |out: &mut PixmapMut, center: (f32, f32), radius: f32, alpha: f32| {
+            if alpha < 0.02 {
+                return;
+            }
+            let (cx, cy) = place(center);
+            let r = radius * look.scale;
+            if let Some(circle) = PathBuilder::from_circle(cx, cy, r) {
+                let mut bg = badge_bg;
+                bg.apply_opacity(alpha.min(1.0));
+                out.fill_path(&circle, &solid(bg), FillRule::Winding, Transform::identity(), None);
+                let mut rim = color;
+                rim.apply_opacity((alpha * 0.72).min(1.0));
+                let stroke = Stroke { width: 0.9 * look.scale, ..Stroke::default() };
+                out.stroke_path(&circle, &solid(rim), &stroke, Transform::identity(), None);
+            }
+        };
         let ring: [(f32, f32); 49] = std::array::from_fn(|i| {
             let (s, c) = (i as f32 / 48.0 * std::f32::consts::TAU).sin_cos();
             (c * 7.6, s * 7.6)
         });
-        line(&ring, 0.8, 0.4 * zoom);
+        line(out, &ring, 0.8, 0.4 * zoom);
         let long = 3.9 * zoom;
-        line(&[(-long, 0.0), (long, 0.0)], 2.1, zoom);
+        line(out, &[(-long, 0.0), (long, 0.0)], 2.1, zoom);
         let tall = long * plus / (plus + minus).max(0.01);
         if tall > 0.1 {
-            line(&[(0.0, -tall), (0.0, tall)], 2.1, zoom);
+            line(out, &[(0.0, -tall), (0.0, tall)], 2.1, zoom);
         }
         let inner_ring = ring.map(|p| (p.0 * 0.78, p.1 * 0.78));
-        line(&inner_ring, 2.1, no);
-        line(&[(-4.0 * no, -4.0 * no), (4.0 * no, 4.0 * no)], 2.1, no);
+        line(out, &inner_ring, 2.1, no);
+        line(out, &[(-4.0 * no, -4.0 * no), (4.0 * no, 4.0 * no)], 2.1, no);
         let (x, y) = (BUBBLE, BUBBLE - 2.2);
         let hook: [(f32, f32); 16] = std::array::from_fn(|idx| match idx {
             14 => (x, y + 3.4),
@@ -501,8 +541,40 @@ impl Artist {
                 (x + s * 3.0, y - c * 3.0)
             }
         });
-        line(&hook, 1.9, help);
-        line(&[(x, y + 7.2), (x, y + 7.3)], 2.2, help);
+        line(out, &hook, 1.9, help);
+        line(out, &[(x, y + 7.2), (x, y + 7.3)], 2.2, help);
+        // mini spinner badge for IDC_APPSTARTING ("progress")
+        if progress > 0.02 {
+            let (bx, by) = (19.5, 4.0);
+            badge_disc(out, (bx, by), 6.2, progress * 0.92);
+            let spin = look.time * 5.8;
+            let track: [(f32, f32); 25] = std::array::from_fn(|i| {
+                let (s, c) = (i as f32 / 24.0 * std::f32::consts::TAU).sin_cos();
+                (bx + c * 3.6, by + s * 3.6)
+            });
+            line(out, &track, 1.5, progress * 0.28);
+            let arc: [(f32, f32); 17] = std::array::from_fn(|i| {
+                let (s, c) = (spin + i as f32 / 16.0 * std::f32::consts::TAU * 0.62).sin_cos();
+                (bx + c * 3.6, by + s * 3.6)
+            });
+            line(out, &arc, 1.8, progress);
+        }
+        // "+" badge for copy
+        if copy > 0.02 {
+            let (bx, by) = (19.5, 4.0);
+            badge_disc(out, (bx, by), 5.8, copy);
+            let s = 2.7 * copy;
+            line(out, &[(bx - s, by), (bx + s, by)], 1.8, copy);
+            line(out, &[(bx, by - s), (bx, by + s)], 1.8, copy);
+        }
+        // curved shortcut arrow badge for alias
+        if alias > 0.02 {
+            let (bx, by) = (19.5, 4.0);
+            badge_disc(out, (bx, by), 5.8, alias);
+            let s = alias;
+            line(out, &[(bx - 2.3 * s, by + 2.3 * s), (bx - 0.6 * s, by - 0.4 * s), (bx + 2.3 * s, by - 2.1 * s)], 1.7, alias);
+            line(out, &[(bx - 0.2 * s, by - 2.3 * s), (bx + 2.5 * s, by - 2.2 * s), (bx + 2.1 * s, by + 0.5 * s)], 1.7, alias);
+        }
     }
 
     /// Draws the cursor with its hot spot at `at`, in pixels of `out`.

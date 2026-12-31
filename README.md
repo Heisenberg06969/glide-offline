@@ -37,10 +37,10 @@
 
 ## Install from release
 
-1. Download **`Glide-Offline-v1.2.2-win-x64.zip`** from the [latest release](https://github.com/Heisenberg06969/glide-offline/releases/latest).
+1. Download **`Glide-Offline-v1.2.2-offline.2-win-x64.zip`** from the [latest release](https://github.com/Heisenberg06969/glide-offline/releases/latest).
 2. *(Optional)* Verify its SHA-256 against `SHA256SUMS.txt`:
    ```powershell
-   Get-FileHash .\Glide-Offline-v1.2.2-win-x64.zip -Algorithm SHA256
+   Get-FileHash .\Glide-Offline-v1.2.2-offline.2-win-x64.zip -Algorithm SHA256
    ```
 3. Extract the zip to a folder (keep `Glide.exe`, `GlidePanel.exe`, and `WebView2Loader.dll` together).
 4. Run **`Glide.exe`**.
@@ -49,7 +49,7 @@
 
 ## Why this exists (and why it's a standalone repo, not a PR)
 
-I liked Glide's design and feel, and wanted to run a personal build audited strictly for **offline privacy** and **lower background overhead** — without adding any new features.
+I liked Glide's design and feel, and wanted to run a personal build audited strictly for **offline privacy** and **lower background overhead**, plus the missing everyday cursor shapes (`progress`, `cell`, `copy`, `alias`, `col-resize`, `row-resize`).
 
 **Why not a GitHub fork / pull request (PR) back to upstream?**
 Upstream Glide includes genuinely useful features for most users: automatic signed updates from GitHub and cross-process UI Automation to detect in-app mute buttons inside Discord, Zoom, Meet, and Teams. This build intentionally **removes** both, along with automatic screen-brightness tinting when Glass Bend is off. Because those are deliberate opinionated tradeoffs that conflict with upstream's product goals, sending a pull request asking upstream to remove its own features wouldn't make sense. Publishing this as a clearly attributed standalone repository under the same MIT License keeps both projects clean and transparent.
@@ -58,7 +58,7 @@ Upstream Glide includes genuinely useful features for most users: automatic sign
 
 ## What changed from upstream (`fr4gout/glide`, commit `ca98e0f`)
 
-Overall diff: **15 files changed, `+600 / -881` lines (net −281 lines)** — zero new features added.
+Overall diff vs `ca98e0f`: **16 files changed, `+880 / -886` lines** (15 code/config/UI files + `README.md`), including 6 new custom cursor shapes.
 
 ### 1. Privacy & offline hardening
 - **Auto-updater removed completely (100% offline):**
@@ -93,6 +93,15 @@ Overall diff: **15 files changed, `+600 / -881` lines (net −281 lines)** — z
   - Cached `user32!GetWindowBand` once via `OnceLock`, avoided per-frame `Vec<Part>` cloning, and increased hidden-cursor idle wait from `30 ms` to `50 ms`.
 - **Leaner release build (`Cargo.toml`):** Removed unused `windows` crate features (`Win32_System_Com_StructuredStorage`, `Win32_System_Variant`, `Win32_UI_WindowsAndMessaging`) and added `codegen-units = 1` alongside `lto = true`, `panic = "abort"`, and `strip = true`.
 
+### 4. New custom cursors (19 → 25 shapes)
+Tested against [Cursor-Test](https://vibhorjaiswal.github.io/Cursor-Test/) and verified against real Chromium browser DLLs (**Chrome `159.0.8154.113`**, **Edge `159.0.4402.78`**, and **Brave `159.1.101.68`**) at 32, 40, 48, and 64 px:
+- **`PROGRESS` (`IDC_APPSTARTING`)** (`src/main.rs`, `src/shape.rs`, `src/glide.rs`): Replaced plain arrow fallback with an animated mini-spinner badge in every material; keeps animating via `Glide::at_rest()`.
+- **`CELL`** (`src/shape.rs`, `src/sense.rs`): Chunky rounded spreadsheet `+` outline (`four(CELL_ARM, "-3.2 -3.2")`).
+- **`COPY` & `ALIAS`** (`src/shape.rs`, `src/sense.rs`): Reuse `ARROW` outline with crisp `+` and diagonal shortcut-arrow disc badges in `Artist::sign()`.
+- **`COL_RESIZE` & `ROW_RESIZE`** (`src/shape.rs`, `src/sense.rs`): Single-contour vertical/horizontal divider bar + arrows. Added **monochrome XOR mask detection** (`0x7F7F7F` → `'x'` over the `0x808080` scratch canvas) in `differs()` so Chromium's 1-bit XOR resize cursors are recognized cleanly.
+
+*Remaining unmapped CSS states from Cursor-Test: `context-menu` and `all-scroll` (lower-priority).*
+
 ---
 
 ## Transparency: remaining local-only OS interactions
@@ -114,7 +123,7 @@ None of the following transmit anything off your machine:
 
 | Metric | First offline build | Final optimized build |
 |---|---:|---:|
-| `target/release/Glide.exe` | 1,254,400 B (1.20 MB) | **1,242,624 B (1.19 MB)** |
+| `target/release/Glide.exe` | 1,254,400 B (1.20 MB) | **1,250,816 B (1.19 MB)** *(with 6 new cursors)* |
 | `target/release/GlidePanel.exe` | 1,526,272 B (1.46 MB) | **1,510,400 B (1.44 MB)** |
 | Compiler warnings | 4 | **0** |
 | Unit tests | 23 passed, 0 failed | **23 passed, 0 failed** *(3 ignored hardware tests)* |
