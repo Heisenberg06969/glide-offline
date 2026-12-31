@@ -4,6 +4,8 @@
 use crate::glide::{Spring, substeps};
 use crate::shape::{Behind, CLAY, CONTRAST, GLASS, INK, METAL, glass, gradient, mix, rgba, solid};
 use crate::text::Font;
+use std::borrow::Cow;
+use std::cell::RefCell;
 use std::f32::consts::TAU;
 use tiny_skia::*;
 
@@ -129,14 +131,12 @@ fn polygon(points: &[(f32, f32)]) -> Option<Path> {
 }
 
 /// Outline of a pill (or a circle, when it is as wide as it is tall).
-fn pill(x: f32, y: f32, w: f32, r: f32) -> Vec<(f32, f32)> {
-    let n = 48;
-    let arc = |i: usize| {
-        let a = -TAU / 4.0 + TAU * i as f32 / n as f32 + TAU / n as f32 / 2.0;
-        let cx = if i < n / 2 { x + w - r } else { x + r };
+fn pill(x: f32, y: f32, w: f32, r: f32) -> [(f32, f32); 48] {
+    std::array::from_fn(|i| {
+        let a = -TAU / 4.0 + TAU * i as f32 / 48.0 + TAU / 48.0 / 2.0;
+        let cx = if i < 24 { x + w - r } else { x + r };
         (cx + a.cos() * r, y + a.sin() * r)
-    };
-    (0..n).map(arc).collect()
+    })
 }
 
 /// Liquid between two drops, gone once it is thin enough to pinch off.
@@ -173,32 +173,45 @@ struct Body<'a> {
     rim_width: f32,
 }
 
-fn body(out: &mut PixmapMut, b: &Body, s: &Scene) -> Option<Mask> {
+fn body(out: &mut PixmapMut, b: &Body, s: &Scene, draw_inside: impl FnOnce(&mut PixmapMut, &Mask)) {
     let turn = |p: (f32, f32)| if b.upright { (p.1, p.0) } else { p };
-    let shape = |x, y, w, r| pill(x, y, w, r).into_iter().map(turn).collect::<Vec<_>>();
+    let shape = |x, y, w, r| pill(x, y, w, r).map(turn);
     let edge = shape(b.x, b.y, b.w, b.r);
-    let path = polygon(&edge)?;
-    let mut inside = Mask::new(out.width(), out.height())?;
-    inside.fill_path(&path, FillRule::Winding, true, Transform::identity());
-    let mut outside = inside.clone();
-    outside.invert();
-    for (d, a) in [(2.0, 0.09), (4.0, 0.06), (6.5, 0.035)] {
-        let shadow = polygon(&shape(b.x - d * 0.4 * s.u, b.y + d * 0.8 * s.u, b.w + d * 0.8 * s.u, b.r + d * 0.4 * s.u));
-        fill(out, shadow, &solid(rgba(0, 0, 0, a)), Some(&outside));
+    let Some(path) = polygon(&edge) else { return };
+    thread_local! {
+        static MASKS: RefCell<(Option<Mask>, Option<Mask>)> = const { RefCell::new((None, None)) };
     }
-    if s.material == GLASS
-        && let Some(behind) = s.behind
-    {
-        glass(out, &edge, &inside, behind, s.corner, s.u);
-    }
-    let last = (b.colors.len() - 1).max(1) as f32;
-    let stops: Vec<_> = b.colors.iter().enumerate().map(|(i, c)| (i as f32 / last, *c)).collect();
-    fill(out, Some(path.clone()), &gradient(turn((b.x, b.y - b.r)), turn((b.x, b.y + b.r)), &stops), None);
-    if b.rim_width > 0.0 {
-        let line = Stroke { width: b.rim_width * 2.0 * s.u, ..Stroke::default() };
-        out.stroke_path(&path, &solid(b.rim), &line, Transform::identity(), Some(&inside));
-    }
-    Some(inside)
+    MASKS.with(|cell| {
+        let pair: &mut (Option<Mask>, Option<Mask>) = &mut cell.borrow_mut();
+        let (w, h) = (out.width(), out.height());
+        if pair.0.as_ref().is_none_or(|m| m.width() != w || m.height() != h) {
+            pair.0 = Mask::new(w, h);
+            pair.1 = Mask::new(w, h);
+        }
+        let (Some(inside), Some(outside)) = (pair.0.as_mut(), pair.1.as_mut()) else { return };
+        inside.clear();
+        inside.fill_path(&path, FillRule::Winding, true, Transform::identity());
+        for (dst, &src) in outside.data_mut().iter_mut().zip(inside.data()) {
+            *dst = 255 - src;
+        }
+        for (d, a) in [(2.0, 0.09), (4.0, 0.06), (6.5, 0.035)] {
+            let shadow = shape(b.x - d * 0.4 * s.u, b.y + d * 0.8 * s.u, b.w + d * 0.8 * s.u, b.r + d * 0.4 * s.u);
+            fill(out, polygon(&shadow), &solid(rgba(0, 0, 0, a)), Some(outside));
+        }
+        if s.material == GLASS
+            && let Some(behind) = s.behind
+        {
+            glass(out, &edge, inside, behind, s.corner, s.u);
+        }
+        let last = (b.colors.len() - 1).max(1) as f32;
+        let stops: Vec<_> = b.colors.iter().enumerate().map(|(i, c)| (i as f32 / last, *c)).collect();
+        fill(out, Some(path.clone()), &gradient(turn((b.x, b.y - b.r)), turn((b.x, b.y + b.r)), &stops), None);
+        if b.rim_width > 0.0 {
+            let line = Stroke { width: b.rim_width * 2.0 * s.u, ..Stroke::default() };
+            out.stroke_path(&path, &solid(b.rim), &line, Transform::identity(), Some(inside));
+        }
+        draw_inside(out, inside);
+    });
 }
 
 /// What the drawing needs to know about its surroundings.
@@ -229,7 +242,7 @@ fn around(points: impl Iterator<Item = (f32, f32, f32)>) -> Option<Rect> {
 }
 
 /// One word on the badge, and the microphone before it: muted or live.
-pub type Part = (Option<bool>, String);
+pub type Part = (Option<bool>, Cow<'static, str>);
 
 pub struct Tag {
     font: Font,
@@ -386,16 +399,18 @@ impl Tag {
 
     /// The part of the screen it covers right now.
     pub fn bounds(&self, u: f32, c: f32) -> Option<Rect> {
+        if !self.visible() {
+            return None;
+        }
         let l = self.layout(u, c);
         let m = 13.0 * u;
-        let mut spots = vec![(l.from.0, l.from.1, 8.0 * c)];
-        if self.pop.x > 0.02 {
-            spots.extend([(l.pill.0 + l.drop.2, l.drop.1, l.drop.2 + m), (l.pill.0 + l.pill.1 - l.drop.2, l.drop.1, l.drop.2 + m)]);
-        }
-        if self.orb.x > 0.02 {
-            spots.push((l.orb.0, l.orb.1, l.orb.2 + m));
-        }
-        around(spots.into_iter()).filter(|_| self.visible())
+        let spots = [
+            Some((l.from.0, l.from.1, 8.0 * c)),
+            (self.pop.x > 0.02).then_some((l.pill.0 + l.drop.2, l.drop.1, l.drop.2 + m)),
+            (self.pop.x > 0.02).then_some((l.pill.0 + l.pill.1 - l.drop.2, l.drop.1, l.drop.2 + m)),
+            (self.orb.x > 0.02).then_some((l.orb.0, l.orb.1, l.orb.2 + m)),
+        ];
+        around(spots.into_iter().flatten())
     }
 
     pub fn draw(&self, out: &mut PixmapMut, s: &Scene) {
@@ -420,52 +435,65 @@ impl Tag {
         pour(out, (from.0, from.1, 7.0 * (1.0 - g) * u), (x, y, r * 0.9), 8.0 * (1.0 - g / 0.7) * u, k.orb[0], u);
         let width = if s.material == CLAY { 1.6 } else { 1.0 };
         let b = Body { x: x - r, y, w: 2.0 * r, r, upright: false, colors: &k.orb, rim: k.rim, rim_width: 0.0 };
-        let Some(inside) = body(out, &b, s) else { return };
-
-        let digits = |out: &mut PixmapMut, color: Color, mask: Option<&Mask>| {
-            let beat = if self.ending { 1.0 + 0.14 * (self.phase * TAU).sin().max(0.0) } else { 1.0 };
-            let size = if self.digits.len() > 2 { 13.0 } else { 16.0 } * beat * u;
-            let w = self.font.width(&self.digits, size);
-            let show = faded(color, (g - 0.8) / 0.15);
-            fill(out, self.font.path(&self.digits, x - w / 2.0, y, size), &solid(show), mask);
-        };
-        let (level, tilt) = (y + r - 2.0 * r * (0.06 + 0.88 * self.left), self.slosh.x as f32);
-        let mut water = None;
-        for (phase, height, back) in [(2.0, 1.9, true), (0.0, 1.5, false)] {
-            let mut pts = vec![(x + r, y + r), (x - r, y + r)];
-            pts.extend((0..=24).map(|i| {
-                let d = r * (i as f32 / 12.0 - 1.0);
-                let wave = (d / u * 0.2 + self.phase * 3.2 + phase).sin() * (height + tilt.abs() * 3.0) * k.wave * u;
-                (x + d, level + d * tilt * 0.7 + wave)
-            }));
-            let path = polygon(&pts);
-            if back {
-                fill(out, path, &solid(faded(k.liquid[0], if matches!(s.material, INK | CONTRAST) { 0.16 } else { 0.45 })), Some(&inside));
-                digits(out, k.digits[0], None);
-            } else {
-                water = path.clone();
-                let paint = gradient((0.0, level), (0.0, y + r), &[(0.0, k.liquid[0]), (1.0, k.liquid[1])]);
-                fill(out, path, &paint, Some(&inside));
+        body(out, &b, s, |out, inside| {
+            let digits = |out: &mut PixmapMut, color: Color, mask: Option<&Mask>| {
+                let beat = if self.ending { 1.0 + 0.14 * (self.phase * TAU).sin().max(0.0) } else { 1.0 };
+                let size = if self.digits.len() > 2 { 13.0 } else { 16.0 } * beat * u;
+                let w = self.font.width(&self.digits, size);
+                let show = faded(color, (g - 0.8) / 0.15);
+                fill(out, self.font.path(&self.digits, x - w / 2.0, y, size), &solid(show), mask);
+            };
+            let (level, tilt) = (y + r - 2.0 * r * (0.06 + 0.88 * self.left), self.slosh.x as f32);
+            let mut water = None;
+            let mut pts = [(0.0f32, 0.0f32); 27];
+            for (phase, height, back) in [(2.0, 1.9, true), (0.0, 1.5, false)] {
+                pts[0] = (x + r, y + r);
+                pts[1] = (x - r, y + r);
+                for i in 0..=24 {
+                    let d = r * (i as f32 / 12.0 - 1.0);
+                    let wave = (d / u * 0.2 + self.phase * 3.2 + phase).sin() * (height + tilt.abs() * 3.0) * k.wave * u;
+                    pts[i + 2] = (x + d, level + d * tilt * 0.7 + wave);
+                }
+                let path = polygon(&pts);
+                if back {
+                    fill(out, path, &solid(faded(k.liquid[0], if matches!(s.material, INK | CONTRAST) { 0.16 } else { 0.45 })), Some(inside));
+                    digits(out, k.digits[0], None);
+                } else {
+                    water = path.clone();
+                    let paint = gradient((0.0, level), (0.0, y + r), &[(0.0, k.liquid[0]), (1.0, k.liquid[1])]);
+                    fill(out, path, &paint, Some(inside));
+                }
             }
-        }
-        // the digits change colour where the liquid covers them
-        if let Some(path) = water
-            && let Some(mut wet) = Mask::new(out.width(), out.height())
-        {
-            wet.fill_path(&path, FillRule::Winding, true, Transform::identity());
-            digits(out, k.digits[1], Some(&wet));
-        }
-        if k.shine > 0.0 {
-            let shine = gradient(
-                (x - r, y - r),
-                (x + r * 0.4, y + r * 0.4),
-                &[(0.0, rgba(255, 255, 255, k.shine * 0.8)), (0.5, rgba(255, 255, 255, 0.0))],
-            );
-            let oval = tiny_skia::Rect::from_xywh(x - r * 0.82, y - r * 0.84, r * 1.24, r * 0.68).and_then(PathBuilder::from_oval);
-            if let Some(oval) = oval {
-                out.fill_path(&oval, &shine, FillRule::Winding, Transform::from_rotate_at(-28.0, x - r * 0.2, y - r * 0.5), Some(&inside));
+            // the digits change colour where the liquid covers them
+            if let Some(path) = water {
+                thread_local! {
+                    static WET_MASK: RefCell<Option<Mask>> = const { RefCell::new(None) };
+                }
+                WET_MASK.with(|cell| {
+                    let mut wet_opt = cell.borrow_mut();
+                    let (w, h) = (out.width(), out.height());
+                    if wet_opt.as_ref().is_none_or(|m| m.width() != w || m.height() != h) {
+                        *wet_opt = Mask::new(w, h);
+                    }
+                    if let Some(wet) = wet_opt.as_mut() {
+                        wet.clear();
+                        wet.fill_path(&path, FillRule::Winding, true, Transform::identity());
+                        digits(out, k.digits[1], Some(wet));
+                    }
+                });
             }
-        }
+            if k.shine > 0.0 {
+                let shine = gradient(
+                    (x - r, y - r),
+                    (x + r * 0.4, y + r * 0.4),
+                    &[(0.0, rgba(255, 255, 255, k.shine * 0.8)), (0.5, rgba(255, 255, 255, 0.0))],
+                );
+                let oval = tiny_skia::Rect::from_xywh(x - r * 0.82, y - r * 0.84, r * 1.24, r * 0.68).and_then(PathBuilder::from_oval);
+                if let Some(oval) = oval {
+                    out.fill_path(&oval, &shine, FillRule::Winding, Transform::from_rotate_at(-28.0, x - r * 0.2, y - r * 0.5), Some(inside));
+                }
+            }
+        });
         ring(out, x, y, r - 0.7 * u, width * 1.3 * u, k.rim);
         if s.material <= METAL {
             ring(out, x, y, r - 2.0 * u, 0.8 * u, rgba(16, 16, 20, 0.16));
@@ -477,25 +505,23 @@ impl Tag {
         let (p, u) = (self.pop.x.max(0.0) as f32, s.u);
         pour(out, (from.0, from.1, 7.0 * (1.0 - p) * u), (d.0, d.1, d.2 * 0.9), 8.0 * (1.0 - p / 0.66) * u, k.badge[0], u);
         let rim_width = [1.0, 1.0, 0.0, 1.5, 0.0][s.material];
-        let Some(inside) =
-            body(out, &Body { x: pill.0, y: d.1, w: pill.1, r: d.2, upright: false, colors: &k.badge, rim: k.rim, rim_width }, s)
-        else {
-            return;
-        };
-        let show = (p - 0.86) / 0.12;
-        if show <= 0.0 {
-            return;
-        }
-        let mut x = pill.0 + 14.0 * u;
-        for (mic, text) in &self.parts {
-            let color = faded(if *mic == Some(true) { k.mic } else { k.text }, show);
-            if let Some(muted) = mic {
-                microphone(out, x, d.1 - 7.5 * u, u, color, &inside, *muted);
-                x += 20.0 * u;
+        let b = Body { x: pill.0, y: d.1, w: pill.1, r: d.2, upright: false, colors: &k.badge, rim: k.rim, rim_width };
+        body(out, &b, s, |out, inside| {
+            let show = (p - 0.86) / 0.12;
+            if show <= 0.0 {
+                return;
             }
-            fill(out, self.font.path(text, x, d.1, TEXT * u), &solid(color), Some(&inside));
-            x += self.font.width(text, TEXT * u) + GAP * u;
-        }
+            let mut x = pill.0 + 14.0 * u;
+            for (mic, text) in &self.parts {
+                let color = faded(if *mic == Some(true) { k.mic } else { k.text }, show);
+                if let Some(muted) = mic {
+                    microphone(out, x, d.1 - 7.5 * u, u, color, inside, *muted);
+                    x += 20.0 * u;
+                }
+                fill(out, self.font.path(text, x, d.1, TEXT * u), &solid(color), Some(inside));
+                x += self.font.width(text, TEXT * u) + GAP * u;
+            }
+        });
     }
 }
 
@@ -631,15 +657,16 @@ impl Effects {
         let (r, tall) = (5.5 * u * show, 30.0 * u * show);
         let rim_width = [0.9, 0.9, 0.0, 1.2, 0.0][s.material];
         let tube = Body { x: y - tall / 2.0, y: x, w: tall, r, upright: true, colors: &k.badge, rim: k.rim, rim_width };
-        let Some(inside) = body(out, &tube, s) else { return };
-        let bead = self.scroll.bead;
-        // it stretches with its own speed, like everything else here
-        let long = 3.2 * u * show * (1.0 + (bead.v.abs() as f32 * 0.07).min(0.9));
-        let at = y + bead.x.clamp(-1.1, 1.1) as f32 * (tall / 2.0 - 5.5 * u * show);
-        let wide = 3.2 * u * show;
-        let color = if matches!(s.material, GLASS | CLAY) { k.liquid[1] } else { k.text };
-        let oval = tiny_skia::Rect::from_xywh(x - wide, at - long, wide * 2.0, long * 2.0).and_then(PathBuilder::from_oval);
-        fill(out, oval, &solid(color), Some(&inside));
+        body(out, &tube, s, |out, inside| {
+            let bead = self.scroll.bead;
+            // it stretches with its own speed, like everything else here
+            let long = 3.2 * u * show * (1.0 + (bead.v.abs() as f32 * 0.07).min(0.9));
+            let at = y + bead.x.clamp(-1.1, 1.1) as f32 * (tall / 2.0 - 5.5 * u * show);
+            let wide = 3.2 * u * show;
+            let color = if matches!(s.material, GLASS | CLAY) { k.liquid[1] } else { k.text };
+            let oval = tiny_skia::Rect::from_xywh(x - wide, at - long, wide * 2.0, long * 2.0).and_then(PathBuilder::from_oval);
+            fill(out, oval, &solid(color), Some(inside));
+        });
     }
 
     pub fn draw(&self, out: &mut PixmapMut, s: &Scene, now: f64) {
@@ -648,20 +675,19 @@ impl Effects {
         let at = |x: f64, y: f64| (x as f32 - s.corner.0, y as f32 - s.corner.1);
         let n = self.trail.len();
         if n > 2 {
-            // one tapered ribbon
-            let (mut left, mut right) = (vec![], vec![]);
+            // one tapered ribbon, single allocation
+            let mut ribbon = vec![(0.0f32, 0.0f32); n * 2];
             for (i, p) in self.trail.iter().enumerate() {
                 let (a, b) = (self.trail[i.saturating_sub(1)], self.trail[(i + 1).min(n - 1)]);
                 let (dx, dy) = ((b.0 - a.0) as f32, (b.1 - a.1) as f32);
                 let m = dx.hypot(dy).max(0.01);
                 let h = 3.2 * u * (1.0 - ((now - p.2) / TRAIL) as f32) * (i as f32 / n as f32);
                 let (x, y) = at(p.0, p.1);
-                left.push((x - dy / m * h, y + dx / m * h));
-                right.push((x + dy / m * h, y - dx / m * h));
+                ribbon[i] = (x - dy / m * h, y + dx / m * h);
+                ribbon[n * 2 - 1 - i] = (x + dy / m * h, y - dx / m * h);
             }
-            left.extend(right.into_iter().rev());
             let a = if s.material == INK { 0.95 } else { 0.7 };
-            fill(out, polygon(&left), &solid(faded(k.accent, a)), None);
+            fill(out, polygon(&ribbon), &solid(faded(k.accent, a)), None);
         }
         self.draw_scroll(out, &k, s);
         for r in &self.ripples {
@@ -727,7 +753,7 @@ mod tests {
             for (row, dark) in [false, true, false, true, false, true, false, true].into_iter().enumerate() {
                 let mut tag = Tag::new(100.0, 60.0);
                 let mut fx = Effects::default();
-                let parts = [(Some(!dark), if dark { "Live" } else { "Muted" }.to_string()), (None, "Caps".to_string())];
+                let parts = [(Some(!dark), Cow::Borrowed(if dark { "Live" } else { "Muted" })), (None, Cow::Borrowed("Caps"))];
                 let i =
                     TagInput { x: 100.0, y: 60.0, vx: 900.0, parts: &parts, focus: Some((0.55, 840)), side: false, up: false, calm: false };
                 let steps = [6, 12, 24, 160][row / 2];
@@ -774,7 +800,7 @@ mod tests {
     #[test]
     fn badges_come_and_go_and_then_let_the_app_sleep() {
         let mut tag = Tag::new(0.0, 0.0);
-        let parts = [(None, "Copied".to_string())];
+        let parts = [(None, Cow::Borrowed("Copied"))];
         let mut i = TagInput { x: 0.0, y: 0.0, vx: 0.0, parts: &parts, focus: Some((0.5, 700)), side: false, up: false, calm: false };
         for _ in 0..500 {
             tag.step(&i, 0.016);

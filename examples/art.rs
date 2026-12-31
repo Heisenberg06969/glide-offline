@@ -229,8 +229,8 @@ fn film() {
             }
             effects.step(now, dt, (g.x.x + (20.0 * c + 13.0 * scale) as f64, g.y.x + (9.0 * c) as f64));
             let parts = match n {
-                7 if t > go => vec![(None, "Copied".to_string())],
-                8 if t > go => vec![(Some(true), "Muted".to_string())],
+                7 if t > go => vec![(None, std::borrow::Cow::Borrowed("Copied"))],
+                8 if t > go => vec![(Some(true), std::borrow::Cow::Borrowed("Muted"))],
                 _ => vec![],
             };
             let focus = (n == 5 && t > 0.3).then_some((0.62, 25 * 60));
@@ -349,7 +349,7 @@ fn main() {
     fx::dot(&mut p.as_mut(), 400.0, 78.0, 13.0);
     cursor(&mut p, TEXT, GLASS, (760.0, 120.0), 3.2);
     let mut tag = Tag::new(760.0, 120.0);
-    let parts = [(None, "Typing".to_string())];
+    let parts = [(None, std::borrow::Cow::Borrowed("Typing"))];
     let input = TagInput { x: 760.0, y: 120.0, vx: 0.0, parts: &parts, focus: None, side: false, up: false, calm: false };
     (0..200).for_each(|_| tag.step(&input, 0.016));
     tag.draw(&mut p.as_mut(), &Scene { material: GLASS, tone: 1.0, u: 2.4, c: 2.4, behind: Some(&b), corner: (0.0, 0.0) });

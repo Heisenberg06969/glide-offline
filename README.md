@@ -1,188 +1,147 @@
 <div align="center">
 
-<p><img src="docs/hero.png" width="100%" alt="Glide. A liquid glass mouse cursor for Windows that glides."></p>
+# Glide (Offline & Hardened Build)
 
-[![Latest version](https://img.shields.io/github/v/release/fr4gout/glide?style=flat-square&label=version&labelColor=1b1f28&color=56617a)](https://github.com/fr4gout/glide/releases/latest)
+**A standalone, zero-network, performance-tuned derivative of [fr4gout/glide](https://github.com/fr4gout/glide).**
+
 ![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-56617a?style=flat-square&labelColor=1b1f28)
 ![Made with Rust](https://img.shields.io/badge/made%20with-Rust-56617a?style=flat-square&labelColor=1b1f28)
+![Offline Only](https://img.shields.io/badge/network-none-2ea043?style=flat-square&labelColor=1b1f28)
 [![MIT licence](https://img.shields.io/badge/licence-MIT-56617a?style=flat-square&labelColor=1b1f28)](LICENSE)
-
-Your normal cursor jumps. Glide flows, with a soft, springy motion,<br>and your clicks still land exactly where you point.
-
-<a href="https://github.com/fr4gout/glide/releases/latest"><img src="docs/download.png" width="220" alt="Download Glide"></a>
-
-[Features](#features) · [Install](#install) · [Shortcuts](#shortcuts) · [Privacy](#privacy) · [Build it yourself](#build-it-yourself)
-
-<img src="docs/glide.webp" width="100%" alt="The cursor gliding around, changing shape and material, with a focus timer and badges">
 
 </div>
 
-## Features
-
-### Four materials
-
-Glass bends what is behind it. Badges, click effects and the focus timer always match the material you pick.
-
-<img src="docs/cards.png" width="100%" alt="The cursor in glass, metal, ink and clay">
-
-### Every cursor glides
-
-Not only the arrow. The hand, text, loading, zoom, grab, move and resize cursors are all redrawn.
-
-<img src="docs/cursors.png" width="100%" alt="Arrow, hand, text, loading, done, zoom in and out, open and grabbing hand, move, resize, not allowed, crosshair, help and up arrow in glass">
-
-### Easy to see
-
-**High contrast** is a black and white cursor with a thick edge that shows on anything. It turns around by itself over dark things.
-
-<img src="docs/contrast.png" width="100%" alt="High contrast cursors on something light and something dark">
-
-**Real mouse position** puts a small dot on the exact spot while the cursor catches up. **Badges** tell you things right beside it.
-
-<img src="docs/dot.png" width="100%" alt="A dot ahead of the glass cursor, and the Typing badge beside the text cursor">
-
-### And the small things
-
-| Feature | What it does |
-|:--|:--|
-| **Three feels** | Crisp, Smooth or Liquid, with a slider for how much it glides |
-| **Any size** | From 50% to 300% |
-| **Badges** | Typing, Caps Lock, copied, keyboard language and your mic, even when you are muted in Discord and other call apps |
-| **Focus timer** | A drop of water next to the cursor that slowly empties |
-| **Scroll bead** | The cursor stretches and a small bead rolls beside it |
-| **Zoom&nbsp;and&nbsp;grab** | A magnifier over pictures you can zoom, and a hand over maps you can drag, in Chrome and Edge |
-| **Shake to find** | Lost the cursor? Shake the mouse |
-| **Calm** | It breathes when it rests, and fades away while a video plays |
-
-### Light and dark
-
-One window with every option, and a small panel near the clock. Both follow Windows, or the look you choose.
-
-<img src="docs/panel.png" width="100%" alt="The app window in dark and light, and the small panel near the clock">
-
-## Install
-
-1. Download `Glide_..._setup.exe` from the [latest release](https://github.com/fr4gout/glide/releases/latest).
-2. Run it. It installs just for you and needs no administrator.
-3. Click the Glide icon near the clock for the small panel. For the app window, right-click the icon and choose **Settings**.
-
-> [!NOTE]
-> Windows may say "Windows protected your PC", because the installer is not code-signed. Choose **More info**, then **Run anyway**.
-
-**You need** 64-bit Windows 10 or 11. The panel uses Microsoft Edge WebView2, which Windows 11 already has.
-
-**Updates** take one click: press **Update** in the panel. It installs over the old version and keeps your settings.
-
-## Shortcuts
-
-| Keys | What they do |
-|:--|:--|
-| <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>G</kbd> | Glide on or off |
-| <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>+</kbd> or <kbd>-</kbd> | Bigger or smaller |
-| <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>F</kbd> | Start or stop the focus timer |
-| <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>M</kbd> | Mute or unmute the microphone |
-
-On some keyboards one of these types a letter or a common sign, such as <kbd>AltGr</kbd> + <kbd>+</kbd> for `]` in Italian. Glide leaves that shortcut to your keyboard. Everything here except the microphone is also in the menu of the icon near the clock.
-
-## Privacy
-
-Nothing about you leaves your PC.
-
-- **Microphone:** Glide never listens to it. While an app uses it, Glide looks for that app's mute button, the way screen readers do, and reads only whether it is on. You can turn this off under Badges.
-- **Keyboard:** the typing badge only knows that keys are being pressed, not which ones. Glide never reads what you copy.
-- **Screen:** the glass looks at the screen around the cursor only to draw itself. Nothing is saved.
-- **Internet:** once a day, and when you open the panel, Glide asks GitHub if there is a newer version. Only signed updates are accepted. You can turn this off under App.
-
-## Good to know
-
-<details>
-<summary><b>Why do some virus scanners flag Glide?</b></summary>
-<br>
-
-On 31 December 2026, 3 of 70 scanners on VirusTotal flagged the 1.2.0 installer: Arctic Wolf, Bkav Pro and SecureAge. The others, including Microsoft, Kaspersky, Bitdefender and ESET, found nothing. [See the report](https://www.virustotal.com/gui/file/1d2dbd746842240bcc1b5e43895ba2411b1c33d94639b2c88dec5d18195acf9b).
-
-I believe these are false alarms. Glide is new and not code-signed, and it does things that scanners are careful about: it replaces the Windows cursors, notices mouse and key presses, looks at the screen around the cursor, and can update itself. [Privacy](#privacy) says what it does with each of them.
-
-You do not have to take my word for it. All the code is here, and you can [build it yourself](#build-it-yourself). To check that your download is the real 1.2.0, run this in PowerShell, in the folder you saved it to:
-
-```powershell
-Get-FileHash .\Glide_1.2.2_setup.exe
-```
-
-It should show `1D2DBD746842240BCC1B5E43895BA2411B1C33D94639B2C88DEC5D18195ACF9B`. Please keep your antivirus on, and download Glide only from this page.
-
-</details>
-
-<details>
-<summary><b>Does it show in screenshots, recordings and screen sharing?</b></summary>
-<br>
-
-It shows in recordings and screen sharing, and stays out of screenshots. If you share just one window, choose **One window** in the app window under App. People then see a still Glide cursor, because an app window is recorded without anything on top of it.
-
-</details>
-
-<details>
-<summary><b>When do I see my normal cursor?</b></summary>
-<br>
-
-In the Start menu, in fullscreen games and over cursors made by other apps.
-
-</details>
-
-<details>
-<summary><b>What if Glide crashes?</b></summary>
-<br>
-
-Your normal cursor comes back. Glide runs as two processes, and the second one is there only for that.
-
-</details>
-
-<details>
-<summary><b>Does the muted badge work in my language?</b></summary>
-<br>
-
-It knows the mute button in English and many other languages, but not every call app has been tested. If the badge does not show in yours, please [open an issue](https://github.com/fr4gout/glide/issues) and say what the button is called.
-
-</details>
-
-## Build it yourself
-
-You need Rust (`x86_64-pc-windows-gnu`), MinGW and NSIS. Then, in Git Bash:
-
-```sh
-sh installer/build.sh
-```
-
-The installer appears in `release/`.
-
-<details>
-<summary><b>What is in each file</b></summary>
-<br>
-
-| File | What it holds |
-|:--|:--|
-| `src/main.rs` | The cursor program |
-| `src/glide.rs` | The motion |
-| `src/shape.rs` | Cursor outlines, the four materials and high contrast |
-| `src/fx.rs` | Tail, clicks, scroll bead, badges and focus drop |
-| `src/overlay.rs` | The see-through windows and the screen reader for the glass |
-| `src/mic.rs` | Whether you are muted, in Windows or in a call |
-| `src/sense.rs` | Browser cursors, typing, Caps Lock, language and copy signals, click sounds |
-| `src/settings.rs` | Every setting |
-| `src/panel.rs`, `ui/panel.html` | The panel near the clock and the app window |
-| `src/update.rs` | Looking for, checking and installing updates |
-| `examples/art.rs` | Draws the cursor pictures (`cargo run --release --example art`) |
-| `examples/icon.rs` | Draws the app icon |
-| `design/readme.html` | The banner, the cards and the button on this page |
-
-</details>
+> [!IMPORTANT]
+> **Attribution:** This is **not** an original project. The cursor design, physics, materials, UI, and codebase were created by **[fr4gout](https://github.com/fr4gout)** in **[fr4gout/glide](https://github.com/fr4gout/glide)** (v1.2.2, commit `ca98e0f`), licensed under the [MIT License](LICENSE). All credit for Glide itself belongs to upstream.
 
 ---
 
-<div align="center">
+## Why this exists (and why it's a standalone repo, not a PR)
 
-[Report a problem](https://github.com/fr4gout/glide/issues) · [All releases](https://github.com/fr4gout/glide/releases) · [MIT licence](LICENSE)
+I liked Glide's design and feel, and wanted to run a personal build audited strictly for **offline privacy** and **lower background overhead** — without adding any new features.
 
-<sub>The font is Onest, under the SIL Open Font License.</sub>
+**Why not a GitHub fork / pull request (PR) back to upstream?**
+Upstream Glide includes genuinely useful features for most users: automatic signed updates from GitHub and cross-process UI Automation to detect in-app mute buttons inside Discord, Zoom, Meet, and Teams. This build intentionally **removes** both, along with automatic screen-brightness tinting when Glass Bend is off. Because those are deliberate opinionated tradeoffs that conflict with upstream's product goals, sending a pull request asking upstream to remove its own features wouldn't make sense. Publishing this as a clearly attributed standalone repository under the same MIT License keeps both projects clean and transparent.
 
-</div>
+---
+
+## What changed from upstream (`fr4gout/glide`, commit `ca98e0f`)
+
+Overall diff: **15 files changed, `+600 / -881` lines (net −281 lines)** — zero new features added.
+
+### 1. Privacy & offline hardening
+- **Auto-updater removed completely (100% offline):**
+  - Deleted `curl.exe` download/check code, GitHub release URLs, embedded signing key usage, signature-verification/silent-installer execution (`/S /UPDATE`), and the `minisign-verify` dependency (`src/update.rs`, `Cargo.toml`, `Cargo.lock`).
+  - Removed leftover dead updater code and strings too: `NEWER` constant/handler and `NIM_MODIFY` update balloon strings (`"A new Glide is ready"`, `"Click here, then press Update. Your settings stay."`) in `src/main.rs`, the dead `"news "` IPC handler in `src/panel.rs`, and the hidden `.new` update banner DOM/CSS/JS (`tell()`, `news()`, `send('update')`, `asked`) in `ui/panel.html`.
+  - Clamped the `updates` setting permanently to `0` (`src/settings.rs`) for `settings.txt` compatibility, disabled `--check` and `"check" | "update"` IPC commands (`src/panel.rs`), and replaced the update toggle with a static **Offline local build** row (`ui/panel.html`).
+- **No cross-process UI Automation (`src/mic.rs`, `Cargo.toml`):**
+  - Removed `CUIAutomation`, `EnumWindows`, localized mute-button text scraping (~135 lines), and the `Win32_UI_Accessibility` feature.
+  - The mic badge now reads **only** Windows' own endpoint mute state (`IAudioEndpointVolume::GetMute`/`SetMute`) and active capture session presence (`AudioSessionStateActive`) — zero audio recording, zero PID lookups for mic state, and zero inspection of other apps' UI.
+- **Conditional screen capture & zero retention (`src/main.rs`, `src/overlay.rs`):**
+  - Cursor-area capture (`eye.look`) now runs **only** when **Glass** material and **Bend what is behind** are both enabled. Otherwise `eye.close()` puts the capture thread to sleep on `INFINITE`, drops the cached `Arc<Behind>` screenshot from RAM, and resets `clean` to `false`.
+  - When Glass Bend is off, dark/light cursor palette falls back to Windows' `AppsUseLightTheme` registry DWORD (`settings::system_dark()`) — zero screen pixels read.
+- **Tightened WebView2 navigation allowlist (`src/panel.rs`):** Narrowed from `http://glide.` / `glide:` to `http://glide.localhost/` and `glide://localhost/`.
+
+### 2. Bug fixes & safety hardening
+- **Zero-stride panic guard (`src/overlay.rs`):** Added `checked_add`/`checked_mul` bounds checks plus `wide > 0 && pw > 0 && ph > 0` in `seen()` so malformed `MAGIMAGEHEADER` data can't panic/abort inside `bytes.chunks(wide)`.
+- **PID-safe settings writes (`src/settings.rs`):** Changed `save()`'s temp file to `settings.<pid>.new` to prevent concurrent rename collisions between `Glide.exe` and `GlidePanel.exe`.
+- **Null-PID guard (`src/mic.rs`):** Early-return `String::new()` in `program(0)` to skip unnecessary `OpenProcess(.., 0)` calls.
+- **Low-power paused state (`src/main.rs`):** When Glide is toggled off (`ON == 0`, cursor restored, no active focus timer), skips `GetCursorInfo`, `out_of_reach`, `video_playing`, `news.parts`, and waits up to `250 ms` on `QS_ALLINPUT` (still wakes immediately on hotkey/tray/reload).
+
+### 3. Performance & footprint optimizations
+- **Reused masks & stack arrays (`src/shape.rs`, `src/fx.rs`):**
+  - Reused `inside`/`outside` `Mask` buffers on `Artist`, `thread_local!` grid scratch vectors in `surface()`, and nested `gy`/`gx` loops (removing per-cell `%`/`/`).
+  - Reused `Mask` buffers in `fx.rs` (`body()` inside/outside and `Tag::orb()` `wet`), replaced `pill()`, orb wave `pts`, `Tag::bounds()`, and `Artist::sign()` `Vec`s with fixed-size stack arrays, and built drag trails in a single pre-sized buffer.
+- **Zero-churn screen capture (`src/overlay.rs`):**
+  - Single pre-allocated/reusable `SEEN_BUF` buffer in `seen()` and `grab()` instead of per-row / per-frame `Vec` allocations.
+  - Scoped `to_bgra_rect()` to swap R/B only on active `w × h` pixels instead of padded stride columns.
+  - Capped moving-cursor capture pause from `4 ms` (~250 Hz) to `8 ms` (~125 Hz cap).
+- **Cheaper polling & COM reuse (`src/mic.rs`, `src/sense.rs`, `src/main.rs`):**
+  - Cached `IMMDeviceEnumerator` on the mic thread (recreates only on error), replaced `Vec<bool>` with stack booleans + early `break` (only activating `IAudioEndpointVolume` when an active session exists), and switched `mic::watch()` from an unconditional `80 ms` loop to a `Condvar` (instant wake on `Ctrl+Alt+M` / `mic::wake()`, `480 ms` when enabled, **indefinite sleep / 0 Hz** when disabled).
+  - Gated `News::parts()` polling behind individual badge settings and switched `Part` to `Cow<'static, str>` reusing `&mut Vec<Part>` (zero-alloc 10 Hz polling for static badges).
+  - Cached `user32!GetWindowBand` once via `OnceLock`, avoided per-frame `Vec<Part>` cloning, and increased hidden-cursor idle wait from `30 ms` to `50 ms`.
+- **Leaner release build (`Cargo.toml`):** Removed unused `windows` crate features (`Win32_System_Com_StructuredStorage`, `Win32_System_Variant`, `Win32_UI_WindowsAndMessaging`) and added `codegen-units = 1` alongside `lto = true`, `panic = "abort"`, and `strip = true`.
+
+---
+
+## Transparency: remaining local-only OS interactions
+
+None of the following transmit anything off your machine:
+- **Tray panel background snapshot (`src/panel.rs`):** One-shot `BitBlt` into RAM behind the corner popup for its blurred glass effect when opened.
+- **Cursor-area capture (`src/overlay.rs`):** Magnification API (with `BitBlt` fallback) **only** when Glass + Bend is enabled.
+- **Mouse raw input (`src/main.rs`):** `RIDEV_INPUTSINK` for mouse wake-up and scroll wheel only (no keyboard raw input).
+- **Targeted key checks (`src/sense.rs`):** `GetAsyncKeyState` / `GetKeyState` only for mouse buttons, Ctrl/Alt/Win/Shift, PrtScn, and Caps Lock — never keylogging or `SetWindowsHookEx`.
+- **Clipboard sequence counter (`src/sense.rs`):** Reads `GetClipboardSequenceNumber()` integer only — never reads clipboard contents.
+- **Optional startup entry (`src/panel.rs`):** `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\Glide` only when toggled on by the user.
+- **WebView2 runtime (`src/panel.rs`):** Glide itself makes zero network requests, and blocks navigation outside `glide://localhost/` / `http://glide.localhost/`, but the settings UI runs inside Microsoft Edge WebView2's standard runtime when opened (profile stored under `%LOCALAPPDATA%\Glide\webview`).
+
+*(Note: stale upstream packaging files inside `installer/` such as `glide.pub`, `test-latest.txt`, `sign.mjs`, `build.sh`, and `glide.nsi` are unused by direct Cargo builds and remain only from upstream history. `installer/WebView2Loader.dll` is the original Microsoft-signed runtime library needed alongside the executables.)*
+
+---
+
+## Verified metrics (`stable-x86_64-pc-windows-gnu`)
+
+| Metric | First offline build | Final optimized build |
+|---|---:|---:|
+| `target/release/Glide.exe` | 1,254,400 B (1.20 MB) | **1,242,624 B (1.19 MB)** |
+| `target/release/GlidePanel.exe` | 1,526,272 B (1.46 MB) | **1,510,400 B (1.44 MB)** |
+| Compiler warnings | 4 | **0** |
+| Unit tests | 23 passed, 0 failed | **23 passed, 0 failed** *(3 ignored hardware tests)* |
+| Binary string scan (ASCII + UTF-16LE)* | leftover dead updater strings | **0 matches in both binaries** |
+
+*\*Checked for `github.com`, `fr4gout`, `curl.exe`, `minisign`, `UIAutomation`, `SetWindowsHookEx`, `OpenClipboard`, `GetClipboardData`, `IAudioCaptureClient`, `A new Glide is ready`, `press Update`, `Your settings stay`, `news(`, `send('update')`, `Updating. Glide`, and `is ready`.*
+
+### Live memory snapshot (`Glide.exe` guard + cursor)
+
+| Metric | Old offline build *(~55 min uptime)* | New optimized build *(~1m 41s uptime)* |
+|---|---:|---:|
+| Working Set | 80.41 MB | 84.80 MB |
+| Private memory | 92.86 MB | **67.72 MB (−27.1%)** |
+| Peak Working Set | 112.81 MB | **89.24 MB (−20.9%)** |
+
+*(Caveat: uptime differed, and Windows' `Magnifier` lazily caches one lens HWND per 256 px block size requested during a session; most baseline RAM when Glass Bend is on belongs to Windows/DWM/Magnifier rather than Rust allocations.)*
+
+---
+
+## Features & shortcuts
+
+All core cursor features stay intact (Glass, Metal, Ink, Clay, High Contrast, all cursor shapes, Crisp/Smooth/Liquid feels, sizing 50%–300%, focus droplet timer, scroll bead, click effects/sounds, shake to find, breathing, fade during videos, and WebView2 tray panel/window).
+
+| Shortcut | Action |
+|---|---|
+| `Ctrl` + `Alt` + `G` | Toggle Glide on/off |
+| `Ctrl` + `Alt` + `+` / `-` | Increase / decrease size |
+| `Ctrl` + `Alt` + `F` | Start / stop focus timer |
+| `Ctrl` + `Alt` + `M` | Mute / unmute Windows microphone |
+
+**Intentional tradeoffs vs upstream:**
+- No automatic updates (rebuild locally when you want changes).
+- Mic badge reflects Windows' mute switch only, not in-app mute buttons inside Discord/Zoom/Meet/Teams.
+- When Glass Bend is off, dark/light cursor tint follows Windows' app theme (`AppsUseLightTheme`) instead of sampling screen pixels.
+
+---
+
+## Build it yourself
+
+Requires **64-bit Windows 10/11**, Rust (`stable-x86_64-pc-windows-gnu`), and MinGW (`gcc`, `dlltool`, `ar`, `windres`).
+
+```powershell
+# Run unit tests
+cargo +stable-x86_64-pc-windows-gnu test
+
+# Build release executables
+cargo +stable-x86_64-pc-windows-gnu build --release --bins
+```
+
+Keep these three files together in the same folder and launch `Glide.exe`:
+- `target\release\Glide.exe`
+- `target\release\GlidePanel.exe`
+- `target\release\WebView2Loader.dll` *(copied from Microsoft-signed `installer\WebView2Loader.dll` during build)*
+
+---
+
+## Credits & licences
+
+- Original project: **[fr4gout/glide](https://github.com/fr4gout/glide)** by **[fr4gout](https://github.com/fr4gout)** — [MIT License](LICENSE)
+- Font: **Onest** — [SIL Open Font License](assets/Onest-OFL.txt)
+- Modifications in this repository are released under the same [MIT License](LICENSE).

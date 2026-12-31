@@ -40,8 +40,6 @@ const TRAY: u32 = WM_APP + 1;
 /// Sent by the settings window: something was saved, and start focus time for so many seconds (0 stops it).
 const RELOAD: u32 = WM_APP + 2;
 const FOCUS: u32 = WM_APP + 3;
-/// Sent by "GlidePanel --check" when there is a newer version.
-const NEWER: u32 = WM_APP + 4;
 
 /// What Windows sends when a notification is clicked (NIN_BALLOONUSERCLICK).
 const NOTE_CLICKED: u32 = WM_USER + 5;
@@ -225,11 +223,11 @@ unsafe fn run() {
         let start = Instant::now();
         let (mut last, mut checked) = (0.0, -1.0);
         let (mut covered, mut calm, mut hidden, mut dark) = (false, false, false, false);
+        let mut sys_dark = settings::system_dark();
         let (mut bending, mut waiting, mut tick_until) = (None, None::<f64>, 0.0);
         let (mut dragged, mut scrolled) = ((0.0, 0.0), -1.0);
-        let mut seen = None;
+        let mut seen: Option<((i32, i32, usize, bool, u64, u32, usize, bool, u32, u32), Vec<fx::Part>)> = None;
         let mut stranger = (null_mut(), None);
-        let mut ask_at = 60.0;
         let mut was_at = (0, 0);
         let mut keyboard = null_mut();
         let (mut snip, mut kept) = (sense::Snip::default(), sense::Kept::default());
@@ -246,6 +244,12 @@ unsafe fn run() {
                 DispatchMessageW(&msg);
             }
             let asked = MENU_ASKED.swap(false, Relaxed);
+            if !is(settings::ON) && !asked && !hidden && worn.is_none() && FOCUS_END.load(Relaxed) == 0 {
+                checked = -1.0;
+                eye.close();
+                MsgWaitForMultipleObjects(0, null(), 0, 250, QS_ALLINPUT);
+                continue;
+            }
             let now = start.elapsed().as_secs_f64();
 
             let mut info = CURSORINFO { cbSize: size_of::<CURSORINFO>() as u32, ..std::mem::zeroed() };
@@ -261,7 +265,7 @@ unsafe fn run() {
                 focus(hwnd, 0);
                 MessageBeep(MB_OK);
                 news.done_until = now + 5.0;
-                parts = news.parts(now);
+                news.parts(now, &mut parts);
                 if cursor.visible && !calm {
                     effects.burst(tag.orb_at(scale, scale * g.size.x as f32), now);
                 }
@@ -276,16 +280,11 @@ unsafe fn run() {
                 covered = out_of_reach(at);
                 calm = animations_off();
                 video = is(settings::VIDEO) && video_playing();
-                parts = news.parts(now);
+                news.parts(now, &mut parts);
                 screen = screen_at(at);
+                sys_dark = settings::system_dark();
                 for w in [&fx_window, &tag_window, &cursor, &dot_window] {
                     w.stay_on_top();
-                }
-            }
-            if now > ask_at {
-                ask_at = now + 24.0 * 3600.0;
-                if is(settings::UPDATES) {
-                    panel(&["--check"]);
                 }
             }
             let material = if is(settings::CONTRAST) { CONTRAST } else { get(settings::MATERIAL) as usize };
@@ -340,7 +339,7 @@ unsafe fn run() {
                 if asked {
                     menu(hwnd); // blocks this loop, which is why the mouse was handed back first
                 } else {
-                    MsgWaitForMultipleObjects(0, null(), 0, 30, QS_ALLINPUT);
+                    MsgWaitForMultipleObjects(0, null(), 0, 50, QS_ALLINPUT);
                 }
                 continue;
             };
@@ -367,15 +366,19 @@ unsafe fn run() {
             let shaking = shake.step(at.x as f64, g.speed, now) && is(settings::SHAKE) && !calm;
             let size = if shaking { (chosen * 3.1).min(4.0) } else { chosen };
 
-            // the screen behind: for the glass to bend, and to know whether we are over something dark
-            let serial = eye.serial();
-            let behind = eye.latest();
+            // read the screen behind only when real glass bending is enabled
+            let serial = if bend { eye.serial() } else { 0 };
+            let behind = if bend { Some(eye.latest()) } else { None };
             let c = scale * g.size.x as f32; // pixels per design pixel, for the cursor
             // when our own cursor is in the picture, look just beside its tip instead of under it
             let (from, side) = if alone { (0.0, 24.0) } else { (-22.0, 14.0) };
             let spot = |v: f64| (v + (from * c) as f64) as i32;
-            if let Some(b) = behind.brightness(spot(g.x.x), spot(g.y.x), (side * c) as i32 + 1) {
+            if let Some(ref b_img) = behind
+                && let Some(b) = b_img.brightness(spot(g.x.x), spot(g.y.x), (side * c) as i32 + 1)
+            {
                 dark = b < if dark { 140 } else { 115 };
+            } else if !bend {
+                dark = sys_dark;
             }
 
             let wheel = WHEEL.swap(0, Relaxed);
@@ -400,29 +403,40 @@ unsafe fn run() {
                 material,
                 dark,
                 secs,
-                parts.clone(),
                 if bend { serial } else { 0 },
             ));
             // a page keeps sliding after the last notch, and the glass has to keep up with it
             let scrolling = now - scrolled < 0.6;
             let fading = fade != !gone as u8 as f64;
+            let parts_changed = seen.as_ref().is_none_or(|s| s.1 != parts);
             let moving = !(gone && fade == 0.0)
-                && (scrolling || fading || !(state == seen && !clicked && g.at_rest() && tag.at_rest(g.x.x, g.y.x) && !effects.active()));
+                && (scrolling
+                    || fading
+                    || parts_changed
+                    || !(seen.as_ref().map(|s| &s.0) == state.as_ref()
+                        && !clicked
+                        && g.at_rest()
+                        && tag.at_rest(g.x.x, g.y.x)
+                        && !effects.active()));
 
-            // read a little further than the cursor reaches, more so when it is on its way somewhere
-            let ahead = (g.speed.min(7000.0) * 0.03) as f32 * scale + 24.0 * scale;
-            let (x, y) = ((g.x.x as f32).min(at.x as f32), (g.y.x as f32).min(at.y as f32));
-            let (x1, y1) = ((g.x.x as f32).max(at.x as f32), (g.y.x as f32).max(at.y as f32));
-            let mut area = [x - 20.0 * c - ahead, y - 20.0 * c - ahead, x1 + 40.0 * c + ahead, y1 + 45.0 * c + ahead];
-            if bend && let Some(r) = tag.bounds(scale, c) {
-                area = [area[0].min(r.x), area[1].min(r.y), area[2].max(r.x + r.w), area[3].max(r.y + r.h)];
+            if bend {
+                // read a little further than the cursor reaches, more so when it is on its way somewhere
+                let ahead = (g.speed.min(7000.0) * 0.03) as f32 * scale + 24.0 * scale;
+                let (x, y) = ((g.x.x as f32).min(at.x as f32), (g.y.x as f32).min(at.y as f32));
+                let (x1, y1) = ((g.x.x as f32).max(at.x as f32), (g.y.x as f32).max(at.y as f32));
+                let mut area = [x - 20.0 * c - ahead, y - 20.0 * c - ahead, x1 + 40.0 * c + ahead, y1 + 45.0 * c + ahead];
+                if let Some(r) = tag.bounds(scale, c) {
+                    area = [area[0].min(r.x), area[1].min(r.y), area[2].max(r.x + r.w), area[3].max(r.y + r.h)];
+                }
+                let area = area.map(|v| (v / 16.0).floor() as i32 * 16);
+                // no larger than the magnifier can read, around the cursor
+                let most = overlay::most() - 16;
+                let (x0, x1) = overlay::fit((area[0], area[2]), g.x.x as i32, most);
+                let (y0, y1) = overlay::fit((area[1], area[3]), g.y.x as i32, most);
+                eye.look(x0, y0, x1 - x0 + 16, y1 - y0 + 16, moving);
+            } else {
+                eye.close();
             }
-            let area = area.map(|v| (v / 16.0).floor() as i32 * 16);
-            // no larger than the magnifier can read, around the cursor
-            let most = overlay::most() - 16;
-            let (x0, x1) = overlay::fit((area[0], area[2]), g.x.x as i32, most);
-            let (y0, y1) = overlay::fit((area[1], area[3]), g.y.x as i32, most);
-            eye.look(x0, y0, x1 - x0 + 16, y1 - y0 + 16, moving);
 
             // at rest and nothing new: no redraw, just sleep until the mouse moves. The timeout
             // notices the shape changing under a still mouse.
@@ -432,7 +446,7 @@ unsafe fn run() {
                 last = start.elapsed().as_secs_f64();
                 continue;
             }
-            seen = state;
+            seen = state.map(|s| (s, parts.clone()));
 
             let feel = feel(get(settings::FEEL) as usize, material, is(settings::STRETCH), get(settings::STRENGTH) as f64 / 100.0);
             let input = Input { x: at.x as f64, y: at.y as f64, clicked, held, shape, scale: scale as f64, calm, size, dark };
@@ -478,7 +492,7 @@ unsafe fn run() {
             };
             tag.step(&input, dt);
 
-            let behind = bend.then_some(&*behind);
+            let behind = behind.as_deref();
             let scene = |r: &fx::Rect| Scene { material, tone: g.tone.x as f32, u: scale, c, behind, corner: (r.x, r.y) };
             // breathing only moves the cursor itself
             if !resting {
@@ -557,12 +571,15 @@ unsafe fn out_of_reach(at: POINT) -> bool {
         if SHQueryUserNotificationState(&mut state) == 0 && state == QUNS_RUNNING_D3D_FULL_SCREEN {
             return true;
         }
-        // GetWindowBand is undocumented; if it ever goes away we just skip this check
-        let user32 = GetModuleHandleW(w!("user32.dll"));
-        let Some(f) = GetProcAddress(user32, c"GetWindowBand".as_ptr() as _) else {
+        // GetWindowBand is undocumented; resolve once and skip cleanly if unavailable
+        static GET_BAND: std::sync::OnceLock<Option<unsafe extern "system" fn(HWND, *mut u32) -> i32>> = std::sync::OnceLock::new();
+        let Some(get_band) = *GET_BAND.get_or_init(|| {
+            let user32 = GetModuleHandleW(w!("user32.dll"));
+            let f = GetProcAddress(user32, c"GetWindowBand".as_ptr() as _)?;
+            Some(std::mem::transmute::<_, unsafe extern "system" fn(HWND, *mut u32) -> i32>(f))
+        }) else {
             return false;
         };
-        let get_band: unsafe extern "system" fn(HWND, *mut u32) -> i32 = std::mem::transmute(f);
         let mut band = 0;
         const DESKTOP: u32 = 1;
         get_band(GetAncestor(WindowFromPoint(at), GA_ROOT), &mut band) != 0 && band > DESKTOP
@@ -651,7 +668,7 @@ unsafe fn undress() {
     unsafe { SystemParametersInfoW(SPI_SETCURSORS, 0, null_mut(), 0) };
 }
 
-/// Adds or removes the icon near the clock. NIM_MODIFY is only used to announce an update.
+/// Adds or removes the icon near the clock.
 unsafe fn tray(hwnd: HWND, what: NOTIFY_ICON_MESSAGE) {
     unsafe {
         let mut n: NOTIFYICONDATAW = std::mem::zeroed();
@@ -663,15 +680,6 @@ unsafe fn tray(hwnd: HWND, what: NOTIFY_ICON_MESSAGE) {
         n.hIcon = ICON.load(Relaxed) as HICON;
         for (to, from) in n.szTip.iter_mut().zip("Glide (click for settings)".encode_utf16()) {
             *to = from;
-        }
-        if what == NIM_MODIFY {
-            n.uFlags |= NIF_INFO;
-            for (to, from) in n.szInfoTitle.iter_mut().zip("A new Glide is ready".encode_utf16()) {
-                *to = from;
-            }
-            for (to, from) in n.szInfo.iter_mut().zip("Click here, then press Update. Your settings stay.".encode_utf16()) {
-                *to = from;
-            }
         }
         Shell_NotifyIconW(what, &n);
     }
@@ -746,15 +754,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 }
                 return DefWindowProcW(hwnd, msg, wp, lp); // it frees the input
             }
-            RELOAD => _ = settings::load(),
-            FOCUS => focus(hwnd, (wp as u64).min(180 * 60)),
-            NEWER => {
-                // once per run is enough; the panel keeps showing it
-                static TOLD: AtomicBool = AtomicBool::new(false);
-                if !TOLD.swap(true, Relaxed) {
-                    tray(hwnd, NIM_MODIFY);
-                }
+            RELOAD => {
+                _ = settings::load();
+                mic::wake();
             }
+            FOCUS => focus(hwnd, (wp as u64).min(180 * 60)),
             TRAY if matches!(lp as u32, WM_LBUTTONUP | NOTE_CLICKED) => open_settings(),
             TRAY if lp as u32 == WM_RBUTTONUP => MENU_ASKED.store(true, Relaxed),
             WM_CLOSE | WM_ENDSESSION => PostQuitMessage(0),

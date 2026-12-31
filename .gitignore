@@ -2,3 +2,6 @@
 /app
 /release
 *.key
+/Glide.exe
+/GlidePanel.exe
+/WebView2Loader.dll

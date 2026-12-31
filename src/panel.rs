@@ -30,7 +30,6 @@ use wry::{NewWindowResponse, WebContext, WebView, WebViewBuilder};
 
 const RELOAD: u32 = WM_APP + 2;
 const FOCUS: u32 = WM_APP + 3;
-const NEWER: u32 = WM_APP + 4;
 const RUN: *const u16 = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
 /// Window size at 100% scaling: the panel plus room for its shadow and its bounce.
 const ROOM: (f32, f32) = (404.0, 480.0);
@@ -180,13 +179,7 @@ fn dark() -> bool {
     match get(settings::LOOK) {
         1 => false,
         2 => true,
-        _ => unsafe {
-            let (mut light, mut len) = (1u32, 4u32);
-            let at = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize");
-            let into = &mut light as *mut u32 as _;
-            RegGetValueW(HKEY_CURRENT_USER, at, w!("AppsUseLightTheme"), RRF_RT_REG_DWORD, null_mut(), into, &mut len);
-            light == 0
-        },
+        _ => settings::system_dark(),
     }
 }
 
@@ -216,7 +209,7 @@ fn page(window: &Window, big: bool, context: &mut WebContext, mail: Mail, pictur
         })
         .with_ipc_handler(move |request| _ = mail.send_event(request.into_body()))
         // the page never leaves home and opens nothing
-        .with_navigation_handler(|url| url.starts_with("http://glide.") || url.starts_with("glide:"))
+        .with_navigation_handler(|url| url.starts_with("http://glide.localhost/") || url.starts_with("glide://localhost/"))
         .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
         .with_hotkeys_zoom(false);
     if big {
@@ -312,9 +305,7 @@ fn no_webview() {
 fn main() {
     let flag = std::env::args().nth(1);
     if flag.as_deref() == Some("--check") {
-        if update::check().is_some() {
-            tell(NEWER, 0);
-        }
+        // Offline local build: never checks for remote updates.
         return;
     }
     // "--window" opens the app window, nothing opens the panel by the clock
@@ -413,33 +404,14 @@ fn main() {
                     }
                 }
                 "close" => close = true,
-                "check" | "update" => {
-                    let (updater, install) = (mail.clone(), command == "update");
-                    std::thread::spawn(move || {
-                        // when an update starts, its installer closes this window
-                        let news = if install {
-                            update::install().is_none().then(|| "failed".to_string())
-                        } else {
-                            update::check().map(|n| n.version)
-                        };
-                        if let Some(news) = news {
-                            _ = updater.send_event(format!("news {news}"));
-                        }
-                    });
-                }
+                "check" | "update" => {} // Offline local build: no remote update checks or downloads.
                 "quit" => {
                     tell(WM_CLOSE, 0);
                     *flow = ControlFlow::Exit;
                     return;
                 }
                 command => {
-                    if let Some(news) = command.strip_prefix("news ") {
-                        // a version number or "failed", nothing that could end the string
-                        let news: String = news.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '.').collect();
-                        for (view, _) in small.iter().chain(&big) {
-                            _ = view.evaluate_script(&format!("news('{news}')"));
-                        }
-                    } else if let Some(what) = command.strip_prefix("win ") {
+                    if let Some(what) = command.strip_prefix("win ") {
                         big.iter().for_each(|b| handle(&b.1, what));
                         changed = Instant::now();
                     } else {

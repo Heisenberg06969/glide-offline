@@ -23,7 +23,7 @@ pub const KEYS: [(&str, u32, u32, u32); 25] = [
     ("focus", 25, 1, 180),
     ("bend", 1, 0, 1),
     ("scroll", 1, 0, 1),
-    ("updates", 1, 0, 1),
+    ("updates", 0, 0, 0),
     ("share", 0, 0, 1),
     ("strength", 100, 0, 200),
     ("breathe", 1, 0, 1),
@@ -129,11 +129,20 @@ pub fn load() -> bool {
 pub fn save() {
     let Some(f) = file() else { return };
     let text: String = KEYS.iter().zip(&NOW).map(|(k, v)| format!("{} {}\n", k.0, v.load(Relaxed))).collect();
-    let part = f.with_extension("new");
+    let part = f.with_extension(format!("{}.new", std::process::id()));
     _ = f.parent().map(std::fs::create_dir_all);
     if std::fs::write(&part, text).is_ok() {
         _ = std::fs::rename(part, f);
     }
+}
+
+/// Whether Windows is configured for dark app mode (zero screen capture).
+pub fn system_dark() -> bool {
+    let (mut light, mut len) = (1u32, 4u32);
+    let at = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize");
+    let into = &mut light as *mut u32 as _;
+    unsafe { RegGetValueW(HKEY_CURRENT_USER, at, w!("AppsUseLightTheme"), RRF_RT_REG_DWORD, std::ptr::null_mut(), into, &mut len) };
+    light == 0
 }
 
 /// The pointer size chosen in Windows' accessibility settings, so Glide starts out matching it.

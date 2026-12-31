@@ -312,57 +312,71 @@ fn surface(
     let q = (scale / 1.4).ceil().max(1.0) as usize;
     let (gw, gh) = ((x1 - x0) / q + 2, (y1 - y0) / q + 2);
     let mask = inside.data();
-    let mut grid: Vec<(f32, f32)> = (0..gw * gh)
-        .map(|n| {
-            let (x, y) = (x0 + n % gw * q, y0 + n / gw * q);
-            let slope = bend((x as f32 + 0.5, y as f32 + 0.5), edge, bevel.0);
-            // just outside, the nearest edge lies the other way
-            let out = bevel.1 > 0 && (x >= w || y >= h || mask[y * w + x] == 0);
-            if out { (-slope.0, -slope.1) } else { slope }
-        })
-        .collect();
-    for _ in 0..bevel.1 {
-        let old = grid.clone();
-        for y in 1..gh - 1 {
-            for x in 1..gw - 1 {
-                let i = y * gw + x;
-                let sum = [i, i, i - 1, i + 1, i - gw, i + gw].iter().fold((0.0, 0.0), |s, &j| (s.0 + old[j].0, s.1 + old[j].1));
-                grid[i] = (sum.0 / 6.0, sum.1 / 6.0);
+    let grid_len = gw * gh;
+    thread_local! {
+        static SCRATCH: std::cell::RefCell<(Vec<(f32, f32)>, Vec<(f32, f32)>)> = const { std::cell::RefCell::new((Vec::new(), Vec::new())) };
+    }
+    SCRATCH.with(|cell| {
+        let both: &mut (Vec<(f32, f32)>, Vec<(f32, f32)>) = &mut cell.borrow_mut();
+        let (grid, old) = (&mut both.0, &mut both.1);
+        grid.clear();
+        grid.reserve(grid_len);
+        for gy in 0..gh {
+            let y = y0 + gy * q;
+            for gx in 0..gw {
+                let x = x0 + gx * q;
+                let slope = bend((x as f32 + 0.5, y as f32 + 0.5), edge, bevel.0);
+                // just outside, the nearest edge lies the other way
+                let out = bevel.1 > 0 && (x >= w || y >= h || mask[y * w + x] == 0);
+                grid.push(if out { (-slope.0, -slope.1) } else { slope });
             }
         }
-    }
-    let px = out.pixels_mut();
-    let mut found = false;
-    for y in y0..=y1 {
-        for x in x0..=x1 {
-            let cover = mask[y * w + x];
-            if cover == 0 {
-                continue;
-            }
-            let (gx, gy) = ((x - x0) / q, (y - y0) / q);
-            let (u, v) = (((x - x0) % q) as f32 / q as f32, ((y - y0) % q) as f32 / q as f32);
-            let (a, b) = (grid[gy * gw + gx], grid[gy * gw + gx + 1]);
-            let (c, d) = (grid[(gy + 1) * gw + gx], grid[(gy + 1) * gw + gx + 1]);
-            let l = |a: f32, b: f32, c: f32, d: f32| (a * (1.0 - u) + b * u) * (1.0 - v) + (c * (1.0 - u) + d * u) * v;
-            let (bx, by) = (l(a.0, b.0, c.0, d.0), l(a.1, b.1, c.1, d.1));
-            let Some(new) = color(x as f32 + 0.5, y as f32 + 0.5, bx, by) else { continue };
-            found = true;
-            let k = cover as f32 / 255.0;
-            let [r, g, b] = new.map(|c| (c.clamp(0.0, 255.0) * k) as u8);
-            let under = px[y * w + x];
-            let over = |new: u8, old: u8| new.saturating_add((old as f32 * (1.0 - k)) as u8);
-            let alpha = over(cover, under.alpha());
-            let (r, g, b) = (over(r, under.red()), over(g, under.green()), over(b, under.blue()));
-            if let Some(p) = PremultipliedColorU8::from_rgba(r.min(alpha), g.min(alpha), b.min(alpha), alpha) {
-                px[y * w + x] = p;
+        for _ in 0..bevel.1 {
+            old.clear();
+            old.extend_from_slice(grid);
+            for y in 1..gh - 1 {
+                for x in 1..gw - 1 {
+                    let i = y * gw + x;
+                    let sum = [i, i, i - 1, i + 1, i - gw, i + gw].iter().fold((0.0, 0.0), |s, &j| (s.0 + old[j].0, s.1 + old[j].1));
+                    grid[i] = (sum.0 / 6.0, sum.1 / 6.0);
+                }
             }
         }
-    }
-    found
+        let px = out.pixels_mut();
+        let mut found = false;
+        for y in y0..=y1 {
+            for x in x0..=x1 {
+                let cover = mask[y * w + x];
+                if cover == 0 {
+                    continue;
+                }
+                let (gx, gy) = ((x - x0) / q, (y - y0) / q);
+                let (u, v) = (((x - x0) % q) as f32 / q as f32, ((y - y0) % q) as f32 / q as f32);
+                let (a, b) = (grid[gy * gw + gx], grid[gy * gw + gx + 1]);
+                let (c, d) = (grid[(gy + 1) * gw + gx], grid[(gy + 1) * gw + gx + 1]);
+                let l = |a: f32, b: f32, c: f32, d: f32| (a * (1.0 - u) + b * u) * (1.0 - v) + (c * (1.0 - u) + d * u) * v;
+                let (bx, by) = (l(a.0, b.0, c.0, d.0), l(a.1, b.1, c.1, d.1));
+                let Some(new) = color(x as f32 + 0.5, y as f32 + 0.5, bx, by) else { continue };
+                found = true;
+                let k = cover as f32 / 255.0;
+                let [r, g, b] = new.map(|c| (c.clamp(0.0, 255.0) * k) as u8);
+                let under = px[y * w + x];
+                let over = |new: u8, old: u8| new.saturating_add((old as f32 * (1.0 - k)) as u8);
+                let alpha = over(cover, under.alpha());
+                let (r, g, b) = (over(r, under.red()), over(g, under.green()), over(b, under.blue()));
+                if let Some(p) = PremultipliedColorU8::from_rgba(r.min(alpha), g.min(alpha), b.min(alpha), alpha) {
+                    px[y * w + x] = p;
+                }
+            }
+        }
+        found
+    })
 }
 
 pub struct Artist {
     shapes: [Outline; SHAPES],
+    inside: Option<Mask>,
+    outside: Option<Mask>,
 }
 
 pub struct Look<'a> {
@@ -403,6 +417,8 @@ impl Artist {
                 p[6],
                 p[7],
             ],
+            inside: None,
+            outside: None,
         }
     }
 
@@ -462,7 +478,10 @@ impl Artist {
                 out.stroke_path(&path, &solid(color), &stroke, Transform::identity(), None);
             }
         };
-        let ring: Vec<_> = (0..=48).map(|i| (i as f32 / 48.0 * std::f32::consts::TAU).sin_cos()).map(|(s, c)| (c * 7.6, s * 7.6)).collect();
+        let ring: [(f32, f32); 49] = std::array::from_fn(|i| {
+            let (s, c) = (i as f32 / 48.0 * std::f32::consts::TAU).sin_cos();
+            (c * 7.6, s * 7.6)
+        });
         line(&ring, 0.8, 0.4 * zoom);
         let long = 3.9 * zoom;
         line(&[(-long, 0.0), (long, 0.0)], 2.1, zoom);
@@ -470,12 +489,19 @@ impl Artist {
         if tall > 0.1 {
             line(&[(0.0, -tall), (0.0, tall)], 2.1, zoom);
         }
-        let ring: Vec<_> = ring.iter().map(|p| (p.0 * 0.78, p.1 * 0.78)).collect();
-        line(&ring, 2.1, no);
+        let inner_ring = ring.map(|p| (p.0 * 0.78, p.1 * 0.78));
+        line(&inner_ring, 2.1, no);
         line(&[(-4.0 * no, -4.0 * no), (4.0 * no, 4.0 * no)], 2.1, no);
         let (x, y) = (BUBBLE, BUBBLE - 2.2);
-        let hook = (-5..=8).map(|i| (i as f32 * 0.33).sin_cos()).map(|(s, c)| (x + s * 3.0, y - c * 3.0));
-        line(&hook.chain([(x, y + 3.4), (x, y + 4.0)]).collect::<Vec<_>>(), 1.9, help);
+        let hook: [(f32, f32); 16] = std::array::from_fn(|idx| match idx {
+            14 => (x, y + 3.4),
+            15 => (x, y + 4.0),
+            i => {
+                let (s, c) = ((i as i32 - 5) as f32 * 0.33).sin_cos();
+                (x + s * 3.0, y - c * 3.0)
+            }
+        });
+        line(&hook, 1.9, help);
         line(&[(x, y + 7.2), (x, y + 7.3)], 2.2, help);
     }
 
@@ -494,14 +520,21 @@ impl Artist {
         let id = Transform::identity();
         let stroke = |w: f32| Stroke { width: w * scale, line_join: LineJoin::Round, ..Stroke::default() };
 
-        let Some(mut inside) = Mask::new(out.width(), out.height()) else { return };
+        let (w, h) = (out.width(), out.height());
+        if self.inside.as_ref().is_none_or(|m| m.width() != w || m.height() != h) {
+            self.inside = Mask::new(w, h);
+            self.outside = Mask::new(w, h);
+        }
+        let (Some(inside), Some(outside)) = (self.inside.as_mut(), self.outside.as_mut()) else { return };
+        inside.clear();
         inside.fill_path(&path, FillRule::Winding, true, id);
         // the shadow stays outside, or it would show through and turn the glass grey
-        let mut outside = inside.clone();
-        outside.invert();
+        for (dst, &src) in outside.data_mut().iter_mut().zip(inside.data()) {
+            *dst = 255 - src;
+        }
         for (d, a) in [(1.5, 0.12), (3.0, 0.09), (4.5, 0.05)] {
             let t = Transform::from_translate(d * 0.5 * scale, d * scale);
-            out.fill_path(&path, &solid(rgba(0, 0, 0, a)), FillRule::Winding, t, Some(&outside));
+            out.fill_path(&path, &solid(rgba(0, 0, 0, a)), FillRule::Winding, t, Some(outside));
         }
 
         let b = path.bounds();
@@ -517,7 +550,7 @@ impl Artist {
             METAL => {
                 let size = (br.0 - tl.0).max(br.1 - tl.1).max(1.0);
                 let turn = (g.x.x * 0.006 + g.y.x * 0.004) as f32 / (scale / BASE).max(1.0) + (vx - vy) * 0.03;
-                chrome(out, &edge, &inside, (cx, cy), size, turn, scale);
+                chrome(out, &edge, inside, (cx, cy), size, turn, scale);
                 out.fill_path(&path, &shine(7.0, 0.55), FillRule::Winding, id, None);
                 out.stroke_path(&path, &solid(rgba(48, 56, 68, 0.9)), &stroke(0.7), id, None);
             }
@@ -535,7 +568,7 @@ impl Artist {
                 let c = |r, g, b| rgba(r, g, b, 1.0);
                 let body = [(0.0, c(255, 226, 207)), (0.5, c(247, 166, 140)), (1.0, c(212, 104, 95))];
                 out.fill_path(&path, &gradient(tl, br, &body), FillRule::Winding, id, None);
-                out.stroke_path(&path, &solid(rgba(150, 50, 45, 0.12)), &stroke(6.0), id, Some(&inside));
+                out.stroke_path(&path, &solid(rgba(150, 50, 45, 0.12)), &stroke(6.0), id, Some(inside));
                 out.fill_path(&path, &shine(10.0, 0.4), FillRule::Winding, id, None);
                 out.stroke_path(&path, &solid(rgba(168, 69, 63, 1.0)), &stroke(1.0), id, None);
             }
@@ -548,7 +581,7 @@ impl Artist {
                 out.fill_path(&path, &solid(body), FillRule::Winding, id, None);
             }
             _ => {
-                let bent = look.behind.is_some_and(|b| glass(out, &edge, &inside, b, look.corner, scale));
+                let bent = look.behind.is_some_and(|b| glass(out, &edge, inside, b, look.corner, scale));
                 // Clear glass has no colour of its own: a breath of white, shade near the edge, light on the rim.
                 // Bent glass shows its shape by itself and needs much less of it.
                 let k = if bent { 0.4 } else { 1.0 };
@@ -557,7 +590,7 @@ impl Artist {
                 out.fill_path(&path, &body, FillRule::Winding, id, None);
                 for w in [9.0, 7.0, 5.0, 3.0] {
                     let shade = solid(rgba(0, 0, 0, 0.035));
-                    out.stroke_path(&path, &shade, &stroke(w), id, Some(&inside));
+                    out.stroke_path(&path, &shade, &stroke(w), id, Some(inside));
                 }
                 let turn = 0.86 + ((g.x.v - g.y.v) as f32 / 2600.0 / scale).clamp(-0.9, 0.9);
                 let r = (br.0 - tl.0).max(br.1 - tl.1) / 2.0 + 1.0;
@@ -569,7 +602,7 @@ impl Artist {
                 let w = |a| rgba(255, 255, 255, a);
                 let rim = [(0.0, w(1.0)), (0.35, w(0.45)), (0.62, w(0.25)), (1.0, w(0.95))];
                 let rim = gradient((cx - dx, cy - dy), (cx + dx, cy + dy), &rim);
-                out.stroke_path(&path, &rim, &stroke(2.8), id, Some(&inside));
+                out.stroke_path(&path, &rim, &stroke(2.8), id, Some(inside));
                 let line = mix(rgba(22, 22, 26, 0.72), rgba(0, 0, 0, 0.45), t);
                 out.stroke_path(&path, &solid(line), &stroke(0.9), id, None);
             }

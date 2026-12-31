@@ -17,6 +17,15 @@ pub fn to_bgra(data: &mut [u8]) {
     data.as_chunks_mut::<4>().0.iter_mut().for_each(|p| p.swap(0, 2));
 }
 
+/// Swaps R and B only across the active `w` by `h` region instead of padded buffer columns.
+fn to_bgra_rect(data: &mut [u8], stride_px: usize, w: usize, h: usize) {
+    let row_bytes = w * 4;
+    for y in 0..h {
+        let start = y * stride_px * 4;
+        to_bgra(&mut data[start..start + row_bytes]);
+    }
+}
+
 pub unsafe fn dib(w: i32, h: i32) -> (HBITMAP, *mut u8) {
     unsafe {
         let mut info: BITMAPINFO = std::mem::zeroed();
@@ -93,7 +102,7 @@ impl Overlay {
             let Some(mut pic) = PixmapMut::from_bytes(data, wide as u32, h as u32) else { return };
             pic.fill(Color::TRANSPARENT);
             draw(&mut pic);
-            to_bgra(data);
+            to_bgra_rect(data, wide as usize, w as usize, h as usize);
             let (op, alpha) = (AC_SRC_OVER as u8, AC_SRC_ALPHA as u8);
             let blend = BLENDFUNCTION { BlendOp: op, BlendFlags: 0, SourceConstantAlpha: self.opacity, AlphaFormat: alpha };
             let (at, size, zero) = (POINT { x, y }, SIZE { cx: w, cy: h }, POINT { x: 0, y: 0 });
@@ -185,7 +194,13 @@ impl Eye {
     }
 
     pub fn close(&self) {
-        self.0.want.lock().unwrap().on = false;
+        let mut want = self.0.want.lock().unwrap();
+        if want.on {
+            want.on = false;
+            drop(want);
+            *self.0.shot.lock().unwrap() = Arc::new(Behind::default());
+            self.0.clean.store(false, Relaxed);
+        }
     }
 
     pub fn latest(&self) -> Arc<Behind> {
@@ -215,6 +230,8 @@ pub fn fit((lo, hi): (i32, i32), mid: i32, most: i32) -> (i32, i32) {
 
 /// What the magnifier saw last. It hands over its pictures through a function without any context.
 static SEEN: Mutex<Option<Behind>> = Mutex::new(None);
+/// Reusable pixel buffer shared between `seen()` and the capture thread to avoid per-frame allocations.
+static SEEN_BUF: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 /// The piece to keep of it: x, y, width, height. The rest is never copied.
 static PIECE: Mutex<[usize; 4]> = Mutex::new([0; 4]);
 
@@ -224,11 +241,27 @@ unsafe extern "system" fn seen(
 ) -> i32 {
     let (w, h, wide) = (head.width as usize, head.height as usize, head.stride as usize);
     let [x, y, pw, ph] = *PIECE.lock().unwrap();
-    if !from.is_null() && x + pw <= w && y + ph <= h && wide >= w * 4 && head.offset as usize + wide * h <= head.cbSize {
+    let bounds_ok = wide > 0
+        && pw > 0
+        && ph > 0
+        && x.checked_add(pw).is_some_and(|xe| xe <= w)
+        && y.checked_add(ph).is_some_and(|ye| ye <= h)
+        && w.checked_mul(4).is_some_and(|row_bytes| wide >= row_bytes)
+        && wide
+            .checked_mul(h)
+            .and_then(|bytes| (head.offset as usize).checked_add(bytes))
+            .is_some_and(|end| end <= head.cbSize);
+    if !from.is_null() && bounds_ok {
         // SAFETY: the header says how large the picture is, and that was just checked
         let bytes = unsafe { std::slice::from_raw_parts((from as *const u8).add(head.offset as usize), wide * h) };
-        let row = |r: &[u8]| r[x * 4..(x + pw) * 4].as_chunks::<4>().0.iter().map(|p| u32::from_le_bytes(*p) & 0xFFFFFF).collect::<Vec<_>>();
-        let px = bytes.chunks(wide).skip(y).take(ph).flat_map(row).collect();
+        let mut px = std::mem::take(&mut *SEEN_BUF.lock().unwrap());
+        px.clear();
+        px.reserve(pw * ph);
+        for row in bytes.chunks(wide).skip(y).take(ph) {
+            for p in row[x * 4..(x + pw) * 4].as_chunks::<4>().0 {
+                px.push(u32::from_le_bytes(*p) & 0xFFFFFF);
+            }
+        }
         *SEEN.lock().unwrap() = Some(Behind { x: 0, y: 0, w: pw as i32, h: ph as i32, px });
     }
     1
@@ -293,9 +326,11 @@ unsafe fn watch(s: &Shared, ours: [HWND; 4], mut lenses: Vec<Lens>) {
                 retry = Instant::now() + Duration::from_secs(3);
             }
             s.clean.store(clear.is_some(), Relaxed);
-            let shot = clear.unwrap_or_else(|| grab(&mut canvas, area));
+            let shot = clear.unwrap_or_else(|| grab(&mut canvas, area, std::mem::take(&mut *SEEN_BUF.lock().unwrap())));
             let same = (shot.x, shot.y, shot.w, shot.h) == (last.x, last.y, last.w, last.h) && shot.px == last.px;
-            if !same {
+            if same {
+                *SEEN_BUF.lock().unwrap() = shot.px;
+            } else {
                 last = Arc::new(shot);
                 *s.shot.lock().unwrap() = last.clone();
                 s.serial.fetch_add(1, Relaxed);
@@ -303,9 +338,9 @@ unsafe fn watch(s: &Shared, ours: [HWND; 4], mut lenses: Vec<Lens>) {
                     PostMessageW(ours[3], WM_NULL, 0, 0); // something changed under a still cursor
                 }
             }
-            // at rest, look now and then, and more often while something moves behind the glass
+            // at rest, look now and then, and smoothly (~125 Hz cap) while moving
             let pause = if want.moving {
-                4
+                8
             } else if same {
                 120
             } else {
@@ -360,7 +395,7 @@ unsafe fn look_through(lenses: &mut Vec<Lens>, mut ours: [HWND; 4], (x, y, w, h)
     }
 }
 
-unsafe fn grab(canvas: &mut Canvas, (x, y, w, h): (i32, i32, i32, i32)) -> Behind {
+unsafe fn grab(canvas: &mut Canvas, (x, y, w, h): (i32, i32, i32, i32), mut px: Vec<u32>) -> Behind {
     unsafe {
         if !canvas.fit(w, h) {
             return Behind::default();
@@ -373,7 +408,11 @@ unsafe fn grab(canvas: &mut Canvas, (x, y, w, h): (i32, i32, i32, i32)) -> Behin
             return Behind::default();
         }
         let all = std::slice::from_raw_parts(canvas.bits as *const u32, (canvas.w * h) as usize);
-        let px = all.chunks(canvas.w as usize).flat_map(|row| &row[..w as usize]).map(|p| p & 0xFFFFFF).collect();
+        px.clear();
+        px.reserve((w * h) as usize);
+        for row in all.chunks(canvas.w as usize) {
+            px.extend(row[..w as usize].iter().map(|p| p & 0xFFFFFF));
+        }
         Behind { x, y, w, h, px }
     }
 }
@@ -408,13 +447,13 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(5));
             }
             let glass = eye.latest();
-            let recorder = grab(&mut Canvas::new(), (x, y, n, n));
+            let recorder = grab(&mut Canvas::new(), (x, y, n, n), Vec::new());
             println!("glass sees {} red pixels of {}, a recorder {}", red(&glass), glass.px.len(), red(&recorder));
             assert!(eye.clean());
             assert_eq!((glass.w, glass.h), (n + 100, n + 100));
             assert!(red(&glass) < 400);
             // the piece cut out has to be the right one: compare what is above the square
-            let above = grab(&mut Canvas::new(), (x - 50, y - 50, n + 100, 40));
+            let above = grab(&mut Canvas::new(), (x - 50, y - 50, n + 100, 40), Vec::new());
             let same = glass.px.iter().zip(&above.px).filter(|(a, b)| a == b).count();
             println!("{same} of {} pixels above it match", above.px.len());
             assert!(same * 10 > above.px.len() * 9);

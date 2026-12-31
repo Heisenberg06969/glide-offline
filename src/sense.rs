@@ -3,6 +3,7 @@
 use crate::fx::Part;
 use crate::shape::{GRAB, OPEN, ZOOM_IN, ZOOM_OUT};
 use crate::{mic, settings};
+use std::borrow::Cow;
 use std::ptr::null_mut;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
@@ -161,37 +162,64 @@ impl News {
         News { clipboard: unsafe { GetClipboardSequenceNumber() }, ..News::default() }
     }
 
-    pub fn parts(&mut self, now: f64) -> Vec<Part> {
-        // only the counter that goes up on every copy; what was copied is never read
-        let clipboard = unsafe { GetClipboardSequenceNumber() };
-        if clipboard != self.clipboard {
-            (self.clipboard, self.copied_until) = (clipboard, now + 1.5);
-        }
-        let language = language();
-        if language != self.language && !language.is_empty() {
-            if !self.language.is_empty() {
-                self.language_until = now + 1.6;
+    pub fn parts(&mut self, now: f64, out: &mut Vec<Part>) {
+        let want_copied = settings::is(settings::COPIED);
+        let want_lang = settings::is(settings::LANG);
+        let want_typing = settings::is(settings::TYPING);
+        let want_caps = settings::is(settings::CAPS);
+        let want_mic = settings::is(settings::MIC);
+        if want_copied {
+            // only the counter that goes up on every copy; what was copied is never read
+            let clipboard = unsafe { GetClipboardSequenceNumber() };
+            if clipboard != self.clipboard {
+                (self.clipboard, self.copied_until) = (clipboard, now + 1.5);
             }
-            self.language = language;
         }
-        let shortcut = [VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN].into_iter().any(down);
-        let typing = self.typing.step(&Hands::now(), shortcut, now);
-        let caps = unsafe { GetKeyState(VK_CAPITAL as i32) } & 1 != 0;
-        // 0 off, 1 only when muted, 2 always while something uses it
-        let mic = match mic::state() {
-            mic::MUTED if settings::is(settings::MIC) => Some(true),
-            mic::LIVE if settings::get(settings::MIC) == 2 => Some(false),
-            _ => None,
+        if want_lang {
+            let language = language();
+            if language != self.language && !language.is_empty() {
+                if !self.language.is_empty() {
+                    self.language_until = now + 1.6;
+                }
+                self.language = language;
+            }
+        }
+        let typing = if want_typing {
+            let shortcut = [VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN].into_iter().any(down);
+            self.typing.step(&Hands::now(), shortcut, now)
+        } else {
+            false
         };
-        let all = [
-            (now < self.done_until, None, "Focus done"),
-            (now < self.copied_until && settings::is(settings::COPIED), None, "Copied"),
-            (mic.is_some(), mic, if mic == Some(true) { "Muted" } else { "Live" }),
-            (typing && settings::is(settings::TYPING), None, "Typing"),
-            (caps && settings::is(settings::CAPS), None, "Caps"),
-            (now < self.language_until && settings::is(settings::LANG), None, &self.language),
-        ];
-        all.into_iter().filter(|p| p.0).map(|p| (p.1, p.2.to_string())).collect()
+        let caps = want_caps && unsafe { GetKeyState(VK_CAPITAL as i32) } & 1 != 0;
+        // 0 off, 1 only when muted, 2 always while something uses it
+        let mic = if want_mic {
+            match mic::state() {
+                mic::MUTED => Some(true),
+                mic::LIVE if settings::get(settings::MIC) == 2 => Some(false),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        out.clear();
+        if now < self.done_until {
+            out.push((None, Cow::Borrowed("Focus done")));
+        }
+        if want_copied && now < self.copied_until {
+            out.push((None, Cow::Borrowed("Copied")));
+        }
+        if mic.is_some() {
+            out.push((mic, Cow::Borrowed(if mic == Some(true) { "Muted" } else { "Live" })));
+        }
+        if typing {
+            out.push((None, Cow::Borrowed("Typing")));
+        }
+        if caps {
+            out.push((None, Cow::Borrowed("Caps")));
+        }
+        if want_lang && now < self.language_until {
+            out.push((None, Cow::Owned(self.language.clone())));
+        }
     }
 }
 
