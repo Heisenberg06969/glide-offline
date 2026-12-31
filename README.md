@@ -1,77 +1,168 @@
-<img src="docs/icon.png" width="96" alt="">
+<div align="center">
 
-# Glide
+<p><img src="docs/hero.png" width="100%" alt="Glide. A liquid glass mouse cursor for Windows that glides."></p>
 
-A mouse cursor for Windows that glides. It moves with a soft, springy motion and is made of liquid glass, metal, ink or clay.
+[![Latest version](https://img.shields.io/github/v/release/fr4gout/glide?style=flat-square&label=version&labelColor=1b1f28&color=56617a)](https://github.com/fr4gout/glide/releases/latest)
+![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-56617a?style=flat-square&labelColor=1b1f28)
+![Made with Rust](https://img.shields.io/badge/made%20with-Rust-56617a?style=flat-square&labelColor=1b1f28)
+[![MIT licence](https://img.shields.io/badge/licence-MIT-56617a?style=flat-square&labelColor=1b1f28)](LICENSE)
 
-![The cursor gliding around, changing shape and material, with a focus timer and badges](docs/glide.webp)
+Your normal cursor jumps. Glide flows, with a soft, springy motion,<br>and your clicks still land exactly where you point.
 
-**[Download Glide for Windows](https://github.com/fr4gout/glide/releases/latest)**
+<a href="https://github.com/fr4gout/glide/releases/latest"><img src="docs/download.png" width="220" alt="Download Glide"></a>
+
+[Features](#features) · [Install](#install) · [Shortcuts](#shortcuts) · [Privacy](#privacy) · [Build it yourself](#build-it-yourself)
+
+<img src="docs/glide.webp" width="100%" alt="The cursor gliding around, changing shape and material, with a focus timer and badges">
+
+</div>
+
+## Features
+
+### Four materials
+
+Glass bends what is behind it. Badges, click effects and the focus timer always match the material you pick.
+
+<img src="docs/cards.png" width="100%" alt="The cursor in glass, metal, ink and clay">
+
+### Every cursor glides
+
+Not only the arrow. The hand, text, loading, zoom, grab, move and resize cursors are all redrawn.
+
+<img src="docs/cursors.png" width="100%" alt="Arrow, hand, text, loading, done, zoom in and out, open and grabbing hand, move, resize, not allowed, crosshair, help and up arrow in glass">
+
+### Easy to see
+
+**High contrast** is a black and white cursor with a thick edge that shows on anything. It turns around by itself over dark things.
+
+<img src="docs/contrast.png" width="100%" alt="High contrast cursors on something light and something dark">
+
+**Real mouse position** puts a small dot on the exact spot while the cursor catches up. **Badges** tell you things right beside it.
+
+<img src="docs/dot.png" width="100%" alt="A dot ahead of the glass cursor, and the Typing badge beside the text cursor">
+
+### And the small things
+
+| Feature | What it does |
+|:--|:--|
+| **Three feels** | Crisp, Smooth or Liquid, with a slider for how much it glides |
+| **Any size** | From 50% to 300% |
+| **Badges** | Typing, Caps Lock, copied, keyboard language and your mic, even when you are muted in Discord and other call apps |
+| **Focus timer** | A drop of water next to the cursor that slowly empties |
+| **Scroll bead** | The cursor stretches and a small bead rolls beside it |
+| **Zoom&nbsp;and&nbsp;grab** | A magnifier over pictures you can zoom, and a hand over maps you can drag, in Chrome and Edge |
+| **Shake to find** | Lost the cursor? Shake the mouse |
+| **Calm** | It breathes when it rests, and fades away while a video plays |
+
+### Light and dark
+
+One window with every option, and a small panel near the clock. Both follow Windows, or the look you choose.
+
+<img src="docs/panel.png" width="100%" alt="The app window in dark and light, and the small panel near the clock">
 
 ## Install
 
-1. Download `Glide_..._setup.exe` from the [latest release](https://github.com/fr4gout/glide/releases/latest) and run it. It installs just for you and needs no administrator.
-2. Glide lives near the clock. Click its icon for the small panel. Start Glide again from the Start menu, or right-click the icon and choose Settings, for the app window.
+1. Download `Glide_..._setup.exe` from the [latest release](https://github.com/fr4gout/glide/releases/latest).
+2. Run it. It installs just for you and needs no administrator.
+3. Click the Glide icon near the clock for the small panel. For the app window, right-click the icon and choose **Settings**.
 
-Windows may say "Windows protected your PC", because the installer is not signed. Choose **More info**, then **Run anyway**.
+> [!NOTE]
+> Windows may say "Windows protected your PC", because the installer is not code-signed. Choose **More info**, then **Run anyway**.
 
-Needs 64-bit Windows 10 or 11. The panel uses Microsoft Edge WebView2, which Windows 11 already has.
+**You need** 64-bit Windows 10 or 11. The panel uses Microsoft Edge WebView2, which Windows 11 already has.
 
-![The app window with every option, and the small panel near the clock](docs/panel.png)
+**Updates** take one click: press **Update** in the panel. It installs over the old version and keeps your settings.
 
-## What it does
+## Shortcuts
 
-- **Three feels:** Crisp, Smooth and Liquid. Clicks always land exactly where you point. A strength slider sets how much it glides, from not at all to a lot. A small dot can show the exact mouse position while the cursor catches up.
-- **Four materials.** Glass bends what is behind it.
+| Keys | What they do |
+|:--|:--|
+| <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>G</kbd> | Glide on or off |
+| <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>+</kbd> or <kbd>-</kbd> | Bigger or smaller |
+| <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>F</kbd> | Start or stop the focus timer |
+| <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>M</kbd> | Mute or unmute the microphone |
 
-  ![Glass, metal, ink and clay cursors](docs/materials.png)
-- **Every cursor glides**, not only the arrow:
+## Privacy
 
-  ![Arrow, hand, text, loading, zoom, open and grabbing hand, move, resize, not allowed, crosshair, help and up arrow in glass](docs/cursors.png)
-- **Any size** from 50% to 300%.
-- **High contrast:** a black and white cursor with a thick edge that is easy to see on anything.
+Nothing about you leaves your PC.
 
-  ![High contrast on something light and something dark](docs/contrast.png)
-- **Scrolling shows:** the cursor stretches and a small bead rolls beside it.
-- **Focus timer:** a drop of water next to the cursor that slowly empties.
-- **Badges** next to the cursor for typing, Caps Lock, copied, keyboard language and your mic. The mic badge also knows when you are muted in Discord and other call apps, and can show when you can be heard.
-- **Calm:** the cursor breathes when it rests, and fades away while a video plays.
-- **Light and dark**, like Windows or as you choose.
-- **Shake the mouse** to find the cursor.
-- **Zoom:** over a picture you can zoom in Chrome or Edge, the cursor turns into a magnifier. Over a map you can drag, it becomes an open or a grabbing hand.
-
-| Shortcut | |
-|---|---|
-| `Ctrl+Alt+G` | Glide on or off |
-| `Ctrl+Alt+Plus` / `Minus` | Bigger or smaller |
-| `Ctrl+Alt+F` | Start or stop the focus timer |
-| `Ctrl+Alt+M` | Mute or unmute the microphone |
+- **Microphone:** Glide never listens to it. While an app uses it, Glide looks for that app's mute button, the way screen readers do, and reads only whether it is on. You can turn this off under Badges.
+- **Keyboard:** the typing badge only knows that keys are being pressed, not which ones. Glide never reads what you copy.
+- **Screen:** the glass looks at the screen around the cursor only to draw itself. Nothing is saved.
+- **Internet:** once a day, and when you open the panel, Glide asks GitHub if there is a newer version. Only signed updates are accepted. You can turn this off under App.
 
 ## Good to know
 
-- Glide shows up in recordings and screen sharing, but stays out of screenshots. If you share just one window, choose "One window" in the app window under App: people then see a still Glide cursor, because an app window is recorded without anything on top of it.
-- Your normal cursor is used over cursors made by other apps, the Start menu and fullscreen games.
-- Glide runs as two processes. The second one brings your normal cursor back if Glide ever crashes.
-- **Updates:** once a day, and when you open the panel, Glide asks GitHub if there is a newer version. Press Update in the panel and it installs over the old one and keeps your settings. Only signed updates are accepted. You can turn this off in the app window under App.
-- Nothing about you leaves your PC. Glide never listens to the microphone and never reads what you copy. The typing badge only knows that keys are being pressed, not which ones. While an app uses your microphone, Glide looks for that app's mute button, the way screen readers do, and reads only whether it is on. This works in English and many other languages. You can turn it off under Badges. The glass looks at the screen around the cursor only to draw itself, and nothing is saved.
+<details>
+<summary><b>Does it show in screenshots, recordings and screen sharing?</b></summary>
+<br>
+
+It shows in recordings and screen sharing, and stays out of screenshots. If you share just one window, choose **One window** in the app window under App. People then see a still Glide cursor, because an app window is recorded without anything on top of it.
+
+</details>
+
+<details>
+<summary><b>When do I see my normal cursor?</b></summary>
+<br>
+
+In the Start menu, in fullscreen games and over cursors made by other apps.
+
+</details>
+
+<details>
+<summary><b>What if Glide crashes?</b></summary>
+<br>
+
+Your normal cursor comes back. Glide runs as two processes, and the second one is there only for that.
+
+</details>
+
+<details>
+<summary><b>Does the muted badge work in my language?</b></summary>
+<br>
+
+It knows the mute button in English and many other languages, but not every call app has been tested. If the badge does not show in yours, please [open an issue](https://github.com/fr4gout/glide/issues) and say what the button is called.
+
+</details>
 
 ## Build it yourself
 
-You need Rust (`x86_64-pc-windows-gnu`), MinGW and NSIS. In Git Bash, run `sh installer/build.sh`. The installer appears in `release/`.
+You need Rust (`x86_64-pc-windows-gnu`), MinGW and NSIS. Then, in Git Bash:
+
+```sh
+sh installer/build.sh
+```
+
+The installer appears in `release/`.
+
+<details>
+<summary><b>What is in each file</b></summary>
+<br>
 
 | File | What it holds |
-|---|---|
+|:--|:--|
+| `src/main.rs` | The cursor program |
 | `src/glide.rs` | The motion |
-| `src/shape.rs` | Cursor outlines and the four materials |
+| `src/shape.rs` | Cursor outlines, the four materials and high contrast |
 | `src/fx.rs` | Tail, clicks, scroll bead, badges and focus drop |
 | `src/overlay.rs` | The see-through windows and the screen reader for the glass |
 | `src/mic.rs` | Whether you are muted, in Windows or in a call |
-| `src/sense.rs` | Browser cursors, Caps Lock, language and copy signals, click sounds |
+| `src/sense.rs` | Browser cursors, typing, Caps Lock, language and copy signals, click sounds |
 | `src/settings.rs` | Every setting |
-| `src/main.rs` | The cursor program |
 | `src/panel.rs`, `ui/panel.html` | The panel near the clock and the app window |
 | `src/update.rs` | Looking for, checking and installing updates |
-| `examples/art.rs` | Draws the pictures (`cargo run --release --example art`) |
+| `examples/art.rs` | Draws the cursor pictures (`cargo run --release --example art`) |
 | `examples/icon.rs` | Draws the app icon |
+| `design/readme.html` | The banner, the cards and the button on this page |
 
-MIT licence. The font is Onest, under the SIL Open Font License.
+</details>
+
+---
+
+<div align="center">
+
+[Report a problem](https://github.com/fr4gout/glide/issues) · [All releases](https://github.com/fr4gout/glide/releases) · [MIT licence](LICENSE)
+
+<sub>The font is Onest, under the SIL Open Font License.</sub>
+
+</div>

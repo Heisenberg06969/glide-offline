@@ -149,8 +149,29 @@ fn bmp(p: &Pixmap) -> Vec<u8> {
     b
 }
 
+/// See-through round corners, as on the cards in the README.
+fn round(p: &mut Pixmap) {
+    let (w, h) = (p.width() as f32, p.height() as f32);
+    let r = w / 48.0;
+    let k = r * 0.4477;
+    let mut b = PathBuilder::new();
+    b.move_to(r, 0.0);
+    b.line_to(w - r, 0.0);
+    b.cubic_to(w - k, 0.0, w, k, w, r);
+    b.line_to(w, h - r);
+    b.cubic_to(w, h - k, w - k, h, w - r, h);
+    b.line_to(r, h);
+    b.cubic_to(k, h, 0.0, h - k, 0.0, h - r);
+    b.line_to(0.0, r);
+    b.cubic_to(0.0, k, k, 0.0, r, 0.0);
+    b.close();
+    let mut mask = Mask::new(p.width(), p.height()).unwrap();
+    mask.fill_path(&b.finish().unwrap(), FillRule::Winding, true, Transform::identity());
+    p.apply_mask(&mask);
+}
+
 /// The moving picture for the README: `cargo run --release --example art film` writes raw frames, then
-/// ffmpeg -f rawvideo -pix_fmt rgba -s 960x480 -r 30 -i target/film.rgba -loop 0 -quality 80 docs/glide.webp
+/// ffmpeg -f rawvideo -pix_fmt rgba -s 960x480 -r 30 -i target/film.rgba -vf unpremultiply=inplace=1 -loop 0 -quality 80 docs/glide.webp
 fn film() {
     // seconds to get there, seconds to stay, place, shape, material
     let stops = [
@@ -225,6 +246,7 @@ fn film() {
             tag.draw(&mut p.as_mut(), &scene);
             let look = Look { material, scale: c, time: now as f32, behind: Some(&b), corner: (0.0, 0.0) };
             artist.draw(&mut p.as_mut(), &g, (g.x.x as f32, g.y.x as f32), &look);
+            round(&mut p);
             frames.extend_from_slice(p.data());
         }
         from = if shape == OPEN { (x - 60.0, y + 30.0) } else { (x, y) };
@@ -332,4 +354,12 @@ fn main() {
     (0..200).for_each(|_| tag.step(&input, 0.016));
     tag.draw(&mut p.as_mut(), &Scene { material: GLASS, tone: 1.0, u: 2.4, c: 2.4, behind: Some(&b), corner: (0.0, 0.0) });
     p.save_png("docs/dot.png").unwrap();
+
+    // docs/panel.png is a picture of the real windows, the others are drawn above
+    for name in ["cursors", "contrast", "dot", "panel"] {
+        let file = format!("docs/{name}.png");
+        let mut p = Pixmap::load_png(&file).unwrap();
+        round(&mut p);
+        p.save_png(file).unwrap();
+    }
 }
