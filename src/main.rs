@@ -398,7 +398,11 @@ unsafe fn run() {
                 area = [area[0].min(r.x), area[1].min(r.y), area[2].max(r.x + r.w), area[3].max(r.y + r.h)];
             }
             let area = area.map(|v| (v / 16.0).floor() as i32 * 16);
-            eye.look(area[0], area[1], area[2] - area[0] + 16, area[3] - area[1] + 16, moving);
+            // no larger than the magnifier can read, around the cursor
+            let most = overlay::most() - 16;
+            let (x0, x1) = overlay::fit((area[0], area[2]), g.x.x as i32, most);
+            let (y0, y1) = overlay::fit((area[1], area[3]), g.y.x as i32, most);
+            eye.look(x0, y0, x1 - x0 + 16, y1 - y0 + 16, moving);
 
             // at rest and nothing new: no redraw, just sleep until the mouse moves. The timeout
             // notices the shape changing under a still mouse.
