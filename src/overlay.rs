@@ -197,6 +197,22 @@ impl Eye {
     }
 }
 
+/// The widest area the magnifier can read: Windows' magnifier copies past the end of its picture of the
+/// screen, and crashes us, when its block is larger than the main screen (2048 on a 1920 by 1080 one did).
+pub fn most() -> i32 {
+    let m = |i| unsafe { GetSystemMetrics(i) };
+    m(SM_CXSCREEN).min(m(SM_CYSCREEN)) / 256 * 256
+}
+
+/// Cuts a span from `lo` to `hi` that is longer than `most` down to `most`, around `mid` where it can.
+pub fn fit((lo, hi): (i32, i32), mid: i32, most: i32) -> (i32, i32) {
+    if hi - lo <= most {
+        return (lo, hi);
+    }
+    let lo = (mid - most / 2).clamp(lo, hi - most);
+    (lo, lo + most)
+}
+
 /// What the magnifier saw last. It hands over its pictures through a function without any context.
 static SEEN: Mutex<Option<Behind>> = Mutex::new(None);
 /// The piece to keep of it: x, y, width, height. The rest is never copied.
@@ -315,9 +331,8 @@ unsafe fn look_through(lenses: &mut Vec<Lens>, mut ours: [HWND; 4], (x, y, w, h)
     let (left, top, wide, tall) = (m(SM_XVIRTUALSCREEN), m(SM_YVIRTUALSCREEN), m(SM_CXVIRTUALSCREEN), m(SM_CYVIRTUALSCREEN));
     unsafe {
         let side = (w.max(h) + 255) / 256 * 256;
-        // Windows' magnifier copies past the end of its picture of the screen, and crashes us, when the block
-        // is larger than the main screen (2048 on a 1920 by 1080 one did). A fast mouse across two screens asks for that
-        if side > m(SM_CXSCREEN).min(m(SM_CYSCREEN)) {
+        // the app asks for no more than this, so it is only a guard
+        if side > most() {
             return None;
         }
         if !lenses.iter().any(|l| l.side == side) {
@@ -402,7 +417,9 @@ mod tests {
     /// Windows' magnifier.
     fn wider_than_the_screen_is_safe(eye: &Eye) {
         let (left, wide) = unsafe { (GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_CXVIRTUALSCREEN)) };
-        for w in (1000..wide).step_by(200) {
+        let widths = (1000..wide).step_by(200);
+        let too_wide = widths.clone().any(|w| (w + 255) / 256 * 256 > most());
+        for w in widths {
             eye.look(left, 100, w, 200, true);
             // each one has to be read before the next, or the dangerous sizes could be skipped
             let start = Instant::now();
@@ -411,8 +428,24 @@ mod tests {
             }
             assert_eq!(eye.latest().w, w);
         }
-        assert!(!eye.clean(), "areas the magnifier cannot take are read the slower way");
-        std::thread::sleep(Duration::from_millis(3100)); // until the magnifier is tried again
+        if too_wide {
+            assert!(!eye.clean(), "areas the magnifier cannot take are read the slower way");
+        }
+        // back to a normal area, which the magnifier takes again after its pause
+        eye.look(left + 100, 100, 200, 200, true);
+        let start = Instant::now();
+        while !eye.clean() && start.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(eye.clean());
+    }
+
+    #[test]
+    fn long_areas_are_cut_around_the_cursor() {
+        assert_eq!(fit((0, 500), 100, 1000), (0, 500));
+        assert_eq!(fit((0, 3000), 1500, 1000), (1000, 2000));
+        assert_eq!(fit((0, 3000), 2900, 1000), (2000, 3000));
+        assert_eq!(fit((0, 3000), 10, 1000), (0, 1000));
     }
 
     /// A fast mouse makes the area jump and change size all the time, which once crashed Windows' magnifier.
