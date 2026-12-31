@@ -315,6 +315,11 @@ unsafe fn look_through(lenses: &mut Vec<Lens>, mut ours: [HWND; 4], (x, y, w, h)
     let (left, top, wide, tall) = (m(SM_XVIRTUALSCREEN), m(SM_YVIRTUALSCREEN), m(SM_CXVIRTUALSCREEN), m(SM_CYVIRTUALSCREEN));
     unsafe {
         let side = (w.max(h) + 255) / 256 * 256;
+        // Windows' magnifier copies past the end of its picture of the screen, and crashes us, when the block
+        // is larger than the main screen (2048 on a 1920 by 1080 one did). A fast mouse across two screens asks for that
+        if side > m(SM_CXSCREEN).min(m(SM_CYSCREEN)) {
+            return None;
+        }
         if !lenses.iter().any(|l| l.side == side) {
             lenses.push(magnifier(ours, side)?);
         }
@@ -352,6 +357,7 @@ unsafe fn grab(canvas: &mut Canvas, (x, y, w, h): (i32, i32, i32, i32)) -> Behin
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows_sys::Win32::UI::HiDpi::*;
 
     /// Needs a real screen: `cargo test --release -- --ignored recordings`. Shows a red square for a moment.
     /// One test for everything, because Windows gives magnifier pictures to one thread per program.
@@ -359,10 +365,13 @@ mod tests {
     #[ignore]
     fn recordings_see_us_but_the_glass_does_not() {
         unsafe {
+            // like the app, or Windows shows a scaled screen and the sizes below mean something else
+            SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
             let mut ours = [0; 4].map(|_| Overlay::new(w!("Static"), null(), null_mut()));
             let eye = Eye::new([ours[0].hwnd, ours[1].hwnd, ours[2].hwnd, ours[3].hwnd]);
             assert_ne!(MagInitialize(), 0); // like the app: after the eye, never before
             looking_around_wildly_is_safe(&eye);
+            wider_than_the_screen_is_safe(&eye);
             assert_ne!(MagShowSystemCursor(0), 0);
             assert_ne!(MagShowSystemCursor(1), 0);
             let (x, y, n) = (300, 300, 200);
@@ -387,6 +396,23 @@ mod tests {
             assert!(same * 10 > above.px.len() * 9);
             assert_eq!(red(&recorder), (n * n) as usize);
         }
+    }
+
+    /// A fast mouse across two screens asks for an area wider than the main screen, which once crashed
+    /// Windows' magnifier.
+    fn wider_than_the_screen_is_safe(eye: &Eye) {
+        let (left, wide) = unsafe { (GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_CXVIRTUALSCREEN)) };
+        for w in (1000..wide).step_by(200) {
+            eye.look(left, 100, w, 200, true);
+            // each one has to be read before the next, or the dangerous sizes could be skipped
+            let start = Instant::now();
+            while eye.latest().w != w && start.elapsed() < Duration::from_secs(2) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert_eq!(eye.latest().w, w);
+        }
+        assert!(!eye.clean(), "areas the magnifier cannot take are read the slower way");
+        std::thread::sleep(Duration::from_millis(3100)); // until the magnifier is tried again
     }
 
     /// A fast mouse makes the area jump and change size all the time, which once crashed Windows' magnifier.
