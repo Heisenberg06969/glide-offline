@@ -2,7 +2,7 @@
 //! All of it takes its look from the chosen material. Positions are in screen pixels.
 
 use crate::glide::{Spring, substeps};
-use crate::shape::{Behind, CLAY, GLASS, INK, METAL, glass, gradient, mix, rgba, solid};
+use crate::shape::{Behind, CLAY, CONTRAST, GLASS, INK, METAL, glass, gradient, mix, rgba, solid};
 use crate::text::Font;
 use std::f32::consts::TAU;
 use tiny_skia::*;
@@ -67,6 +67,18 @@ fn skin(material: usize, t: f32) -> Skin {
             digits: two(0x3D0C07, 0x3D0C07),
             rim: hex(0xE9957F, 1.0),
             shine: 0.3,
+            wave: 0.5,
+        },
+        CONTRAST => Skin {
+            accent: pick(0xFFFFFF, 0x000000),
+            badge: vec![pick(0xFFFFFF, 0x000000)],
+            text: pick(0x000000, 0xFFFFFF),
+            mic: pick(0xA00020, 0xFFC2CC),
+            orb: two(0xFFFFFF, 0xFFFFFF),
+            liquid: two(0xB8B8B8, 0xB8B8B8),
+            digits: two(0x000000, 0x000000),
+            rim: hex(0x000000, 1.0),
+            shine: 0.0,
             wave: 0.5,
         },
         _ => Skin {
@@ -428,7 +440,7 @@ impl Tag {
             }));
             let path = polygon(&pts);
             if back {
-                fill(out, path, &solid(faded(k.liquid[0], if s.material == INK { 0.16 } else { 0.45 })), Some(&inside));
+                fill(out, path, &solid(faded(k.liquid[0], if matches!(s.material, INK | CONTRAST) { 0.16 } else { 0.45 })), Some(&inside));
                 digits(out, k.digits[0], None);
             } else {
                 water = path.clone();
@@ -464,7 +476,7 @@ impl Tag {
     fn badge(&self, out: &mut PixmapMut, k: &Skin, s: &Scene, from: (f32, f32), d: (f32, f32, f32), pill: (f32, f32)) {
         let (p, u) = (self.pop.x.max(0.0) as f32, s.u);
         pour(out, (from.0, from.1, 7.0 * (1.0 - p) * u), (d.0, d.1, d.2 * 0.9), 8.0 * (1.0 - p / 0.66) * u, k.badge[0], u);
-        let rim_width = [1.0, 1.0, 0.0, 1.5][s.material];
+        let rim_width = [1.0, 1.0, 0.0, 1.5, 0.0][s.material];
         let Some(inside) =
             body(out, &Body { x: pill.0, y: d.1, w: pill.1, r: d.2, upright: false, colors: &k.badge, rim: k.rim, rim_width }, s)
         else {
@@ -511,6 +523,17 @@ fn microphone(out: &mut PixmapMut, x: f32, y: f32, u: f32, c: Color, inside: &Ma
         let k = u * 15.0 / 16.0;
         out.stroke_path(&p, &solid(c), &line, Transform::from_row(k, 0.0, 0.0, k, x, y), Some(inside));
     }
+}
+
+/// How clearly the dot at the real mouse position shows, when the cursor is this many design pixels behind.
+pub fn dot_strength(behind: f32) -> f32 {
+    ((behind - 3.0) / 7.0).clamp(0.0, 1.0)
+}
+
+/// White with a dark edge, so that it shows on anything.
+pub fn dot(out: &mut PixmapMut, x: f32, y: f32, r: f32) {
+    disc(out, x, y, r, rgba(0, 0, 0, 0.85));
+    disc(out, x, y, r * 0.66, rgba(255, 255, 255, 1.0));
 }
 
 struct Ripple {
@@ -606,7 +629,7 @@ impl Effects {
         }
         let (x, y) = (self.scroll.x as f32 - s.corner.0, self.scroll.y as f32 - s.corner.1);
         let (r, tall) = (5.5 * u * show, 30.0 * u * show);
-        let rim_width = [0.9, 0.9, 0.0, 1.2][s.material];
+        let rim_width = [0.9, 0.9, 0.0, 1.2, 0.0][s.material];
         let tube = Body { x: y - tall / 2.0, y: x, w: tall, r, upright: true, colors: &k.badge, rim: k.rim, rim_width };
         let Some(inside) = body(out, &tube, s) else { return };
         let bead = self.scroll.bead;
@@ -654,6 +677,11 @@ impl Effects {
             };
             match (r.burst, s.material) {
                 (true, _) => spray(out, 12, 0.524, 24, 20, 2.5, k.liquid[0]),
+                (_, CONTRAST) => {
+                    let r = (5.0 + 26.0 * e) * u;
+                    ring(out, x, y, r, 5.0 * f * u, k.badge[0]);
+                    ring(out, x, y, r, 2.0 * f * u, k.text);
+                }
                 (_, METAL) => {
                     ring(out, x, y, (5.0 + 30.0 * e) * u, u, faded(k.accent, f));
                     ring(out, x, y, (3.0 + 17.0 * e) * u, u, faded(k.accent, f * 0.7));
@@ -694,8 +722,8 @@ mod tests {
     /// Writes target/fx.png to look at.
     #[test]
     fn badges_and_effects_stay_inside_their_bounds() {
-        let mut sheet = Pixmap::new(330 * 4, 150 * 8).unwrap();
-        for m in 0..4 {
+        let mut sheet = Pixmap::new(330 * 5, 150 * 8).unwrap();
+        for m in 0..5 {
             for (row, dark) in [false, true, false, true, false, true, false, true].into_iter().enumerate() {
                 let mut tag = Tag::new(100.0, 60.0);
                 let mut fx = Effects::default();
@@ -732,6 +760,15 @@ mod tests {
             }
         }
         sheet.save_png(concat!(env!("CARGO_MANIFEST_DIR"), "/target/fx.png")).unwrap();
+    }
+
+    #[test]
+    fn the_dot_is_gone_once_the_cursor_has_arrived() {
+        assert_eq!((dot_strength(0.0), dot_strength(3.0), dot_strength(40.0)), (0.0, 0.0, 1.0));
+        let mut p = Pixmap::new(12, 12).unwrap();
+        dot(&mut p.as_mut(), 6.0, 6.0, 4.0);
+        assert_eq!(p.pixel(6, 6).unwrap().red(), 255);
+        assert!((0..12).all(|i| [(i, 0), (0, i), (i, 11), (11, i)].iter().all(|&(x, y)| p.pixel(x, y).unwrap().alpha() == 0)));
     }
 
     #[test]

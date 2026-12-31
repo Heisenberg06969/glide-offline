@@ -5,12 +5,128 @@ use crate::shape::{GRAB, OPEN, ZOOM_IN, ZOOM_OUT};
 use crate::{mic, settings};
 use std::ptr::null_mut;
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use windows_sys::Win32::Globalization::*;
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::Media::Audio::*;
 use windows_sys::Win32::System::DataExchange::GetClipboardSequenceNumber;
+use windows_sys::Win32::System::SystemInformation::GetTickCount;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
+
+/// When the mouse last did something, in milliseconds since Windows started.
+pub static MOUSE: AtomicU32 = AtomicU32::new(0);
+
+fn down(key: VIRTUAL_KEY) -> bool {
+    unsafe { GetAsyncKeyState(key as i32) as u16 & 0x8000 != 0 }
+}
+
+/// When there was input of any kind, when the mouse moved, and the time now. Which key it was is never known here.
+pub struct Hands {
+    input: u32,
+    mouse: u32,
+    tick: u32,
+}
+
+impl Hands {
+    pub fn now() -> Self {
+        let mut last = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+        unsafe {
+            GetLastInputInfo(&mut last);
+            Hands { input: last.dwTime, mouse: MOUSE.load(Relaxed), tick: GetTickCount() }
+        }
+    }
+
+    /// The last input did not come from the mouse. A mouse on the move is heard about a little late, hence the 50.
+    // ponytail: two-finger scrolling on some touchpads may pass for typing; ask for a text caret if that bothers anyone
+    fn keys(&self) -> bool {
+        self.input.wrapping_sub(self.mouse) as i32 > 50
+    }
+}
+
+/// Typing is a few keys in a row, not one shortcut.
+#[derive(Default)]
+struct Typing {
+    seen: u32,
+    strokes: u32,
+    last: f64,
+}
+
+impl Typing {
+    fn step(&mut self, hands: &Hands, shortcut: bool, now: f64) -> bool {
+        if now - self.last > 1.2 {
+            self.strokes = 0;
+        }
+        if hands.input != self.seen {
+            self.seen = hands.input;
+            if hands.keys() && !shortcut {
+                (self.strokes, self.last) = (self.strokes + 1, now);
+            }
+        }
+        self.strokes >= 3
+    }
+}
+
+/// Browsers and editors hide the mouse cursor while you type, which would take the badges away just then.
+/// This remembers the cursor until the mouse moves. Games hide it while the mouse is in use, so they are left alone.
+#[derive(Default)]
+pub struct Kept {
+    was: Option<usize>,
+    shape: Option<usize>,
+    mouse: u32,
+    drop_at: Option<f64>,
+}
+
+impl Kept {
+    pub fn step(&mut self, shape: Option<usize>, gone: bool, hands: &Hands, now: f64) -> Option<usize> {
+        if !gone {
+            *self = Kept { was: shape, ..Kept::default() };
+            return shape;
+        }
+        if let Some(was) = self.was.take()
+            && hands.keys()
+            && hands.tick.wrapping_sub(hands.input) < 400
+        {
+            (self.shape, self.mouse) = (Some(was), hands.mouse);
+        }
+        // normally the app shows its cursor again as soon as the mouse moves; if it does not, let go
+        if hands.mouse != self.mouse && now > *self.drop_at.get_or_insert(now + 0.2) {
+            self.shape = None;
+        }
+        self.shape
+    }
+}
+
+/// Notices that a screenshot is about to be taken, so that the cursor can stay out of it.
+#[derive(Default)]
+pub struct Snip {
+    until: f64,
+    front: isize,
+    tool: bool,
+}
+
+impl Snip {
+    // ponytail: a tool that copies the screen the very moment PrtScn goes down can be quicker than us
+    pub fn step(&mut self, now: f64) -> bool {
+        let win = down(VK_LWIN) || down(VK_RWIN);
+        // Win+Shift is held before the S, which is time enough. The lowest bit remembers a quick press.
+        if unsafe { GetAsyncKeyState(VK_SNAPSHOT as i32) } != 0 || win && down(VK_SHIFT) {
+            self.until = now + 2.0;
+        } else if win {
+            self.until = self.until.max(now + 0.3); // Win+PrtScn
+        }
+        let front = unsafe { GetForegroundWindow() };
+        if front as isize != self.front {
+            self.front = front as isize;
+            let mut pid = 0;
+            unsafe { GetWindowThreadProcessId(front, &mut pid) };
+            self.tool = TOOLS.contains(&mic::program(pid).as_str());
+        }
+        self.tool || now < self.until
+    }
+}
+
+const TOOLS: [&str; 6] = ["snippingtool.exe", "screenclippinghost.exe", "sharex.exe", "lightshot.exe", "greenshot.exe", "flameshot.exe"];
 
 /// Things worth a badge, collected ten times a second.
 #[derive(Default)]
@@ -19,6 +135,7 @@ pub struct News {
     language: String,
     copied_until: f64,
     language_until: f64,
+    typing: Typing,
     pub done_until: f64,
 }
 
@@ -40,6 +157,8 @@ impl News {
             }
             self.language = language;
         }
+        let shortcut = [VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN].into_iter().any(down);
+        let typing = self.typing.step(&Hands::now(), shortcut, now);
         let caps = unsafe { GetKeyState(VK_CAPITAL as i32) } & 1 != 0;
         // 0 off, 1 only when muted, 2 always while something uses it
         let mic = match mic::state() {
@@ -51,6 +170,7 @@ impl News {
             (now < self.done_until, None, "Focus done"),
             (now < self.copied_until && settings::is(settings::COPIED), None, "Copied"),
             (mic.is_some(), mic, if mic == Some(true) { "Muted" } else { "Live" }),
+            (typing && settings::is(settings::TYPING), None, "Typing"),
             (caps && settings::is(settings::CAPS), None, "Caps"),
             (now < self.language_until && settings::is(settings::LANG), None, &self.language),
         ];
@@ -71,7 +191,7 @@ fn language() -> String {
 /// A short tick with the character of the material, as a WAV file in memory.
 fn tick(material: usize) -> Vec<u8> {
     const RATE: u32 = 44100;
-    let (pitch, len) = [(900.0, 0.06), (1700.0, 0.12), (520.0, 0.06), (260.0, 0.06f32)][material];
+    let (pitch, len) = [(900.0, 0.06), (1700.0, 0.12), (520.0, 0.06), (260.0, 0.06f32), (900.0, 0.06)][material];
     let mut turn = 0.0f32;
     let samples: Vec<u8> = (0..(len * 1.2 * RATE as f32) as u32)
         .flat_map(|i| {
@@ -95,8 +215,8 @@ fn tick(material: usize) -> Vec<u8> {
 }
 
 pub fn click(material: usize) {
-    static SOUNDS: OnceLock<[Vec<u8>; 4]> = OnceLock::new();
-    let wav = &SOUNDS.get_or_init(|| [0, 1, 2, 3].map(tick))[material];
+    static SOUNDS: OnceLock<[Vec<u8>; 5]> = OnceLock::new();
+    let wav = &SOUNDS.get_or_init(|| [0, 1, 2, 3, 4].map(tick))[material];
     unsafe { PlaySoundW(wav.as_ptr() as _, null_mut(), SND_MEMORY | SND_ASYNC | SND_NODEFAULT) };
 }
 
@@ -257,8 +377,36 @@ mod tests {
     }
 
     #[test]
+    fn typing_is_told_from_shortcuts_and_the_mouse() {
+        let hands = |input, mouse| Hands { input, mouse, tick: input + 5 };
+        let run = |shortcut, mouse: fn(u32) -> u32| {
+            let mut t = Typing::default();
+            (1..=6).map(|i| t.step(&hands(9000 + i * 150, mouse(9000 + i * 150)), shortcut, i as f64 * 0.15)).collect::<Vec<_>>()
+        };
+        assert_eq!(run(false, |_| 5000), [false, false, true, true, true, true]);
+        assert!(!run(true, |_| 5000).contains(&true)); // Ctrl held down
+        assert!(!run(false, |i| i - 8).contains(&true)); // the mouse
+        let mut t = Typing { seen: 9000, strokes: 5, last: 1.0 };
+        assert!(t.step(&hands(9000, 5000), false, 2.0));
+        assert!(!t.step(&hands(9000, 5000), false, 2.3)); // stopped
+    }
+
+    #[test]
+    fn badges_stay_when_typing_hides_the_cursor_but_not_in_games() {
+        let mut k = Kept::default();
+        let h = |input, mouse| Hands { input, mouse, tick: input + 20 };
+        assert_eq!(k.step(Some(2), false, &h(9000, 8000), 1.0), Some(2));
+        assert_eq!(k.step(None, true, &h(9000, 8000), 1.1), Some(2)); // hidden by a key
+        assert_eq!(k.step(None, true, &h(9500, 8000), 9.0), Some(2));
+        assert_eq!(k.step(None, true, &h(9900, 9900), 9.1), Some(2)); // the mouse moves: a moment for the app
+        assert_eq!(k.step(None, true, &h(9950, 9950), 9.4), None); // and it stays hidden
+        assert_eq!(k.step(Some(1), false, &h(9990, 9990), 9.5), Some(1));
+        assert_eq!(k.step(None, true, &h(9999, 9995), 9.6), None); // hidden while the mouse is in use
+    }
+
+    #[test]
     fn the_sounds_are_valid_and_quiet() {
-        for m in 0..4 {
+        for m in 0..5 {
             let wav = tick(m);
             assert_eq!(wav.len(), 44 + u32::from_le_bytes(wav[40..44].try_into().unwrap()) as usize);
             let loudest = wav[44..].as_chunks::<2>().0.iter().map(|s| i16::from_le_bytes(*s).unsigned_abs()).max().unwrap();

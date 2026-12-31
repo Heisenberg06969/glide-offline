@@ -26,7 +26,7 @@ use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::Diagnostics::Debug::MessageBeep;
 use windows_sys::Win32::System::LibraryLoader::*;
 use windows_sys::Win32::System::Power::*;
-use windows_sys::Win32::System::SystemInformation::GetTickCount64;
+use windows_sys::Win32::System::SystemInformation::{GetTickCount, GetTickCount64};
 use windows_sys::Win32::System::Threading::*;
 use windows_sys::Win32::UI::HiDpi::*;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
@@ -50,6 +50,7 @@ const TOGGLE: usize = 1;
 const QUIT: usize = 2;
 const SETTINGS: usize = 3;
 const FOCUS_ITEM: usize = 4;
+const CONTRAST_ITEM: usize = 5;
 const FEEL: usize = 10;
 const MATERIAL: usize = 20;
 /// Menu ids for sizes are this plus the percentage.
@@ -162,6 +163,7 @@ unsafe fn run() {
         let mut fx_window = Overlay::new(extra, null(), instance);
         let mut tag_window = Overlay::new(extra, null(), instance);
         let mut cursor = Overlay::new(class, w!("Glide"), instance);
+        let mut dot_window = Overlay::new(extra, null(), instance);
         let hwnd = cursor.hwnd;
         if hwnd.is_null() {
             return;
@@ -180,7 +182,7 @@ unsafe fn run() {
         ICON.store(tray_icon() as isize, Relaxed);
         tray(hwnd, NIM_ADD);
         mic::watch();
-        let eye = Eye::new([fx_window.hwnd, tag_window.hwnd, hwnd]);
+        let eye = Eye::new([fx_window.hwnd, tag_window.hwnd, dot_window.hwnd, hwnd]);
         // hiding the normal cursor needs this, and it has to come after the eye
         if MagInitialize() == 0 {
             tray(hwnd, NIM_DELETE);
@@ -218,6 +220,7 @@ unsafe fn run() {
         let mut seen = None;
         let mut stranger = (null_mut(), None);
         let mut ask_at = 60.0;
+        let (mut snip, mut kept) = (sense::Snip::default(), sense::Kept::default());
         // when the mouse last did something, how far the cursor has swollen, and how visible it is
         let (mut stirred, mut swell, mut fade, mut video) = ((0.0, (0, 0)), 0.0, 1.0f64, false);
 
@@ -255,7 +258,7 @@ unsafe fn run() {
                 video = is(settings::VIDEO) && video_playing();
                 parts = news.parts(now);
                 screen = screen_at(at);
-                for w in [&fx_window, &tag_window, &cursor] {
+                for w in [&fx_window, &tag_window, &cursor, &dot_window] {
                     w.stay_on_top();
                 }
             }
@@ -265,14 +268,15 @@ unsafe fn run() {
                     panel(&["--check"]);
                 }
             }
-            let material = get(settings::MATERIAL) as usize;
+            let material = if is(settings::CONTRAST) { CONTRAST } else { get(settings::MATERIAL) as usize };
             let bend = material == GLASS && is(settings::BEND);
             let still = is(settings::SHARE);
-            // recordings see us, unless a picture stands in or the glass would otherwise bend itself
-            let out = still || bend && !eye.clean();
+            // recordings see us, screenshots do not. Nor do recordings when a picture stands in or the glass
+            // would otherwise bend itself
+            let out = snip.step(now) || still || bend && !eye.clean();
             if bending.map(|b: (bool, bool)| b.0) != Some(out) {
-                let ok = [&fx_window, &tag_window, &cursor].map(|w| w.leave_out_of_captures(out));
-                bending = Some((out, ok == [true; 3]));
+                let ok = [&fx_window, &tag_window, &cursor, &dot_window].map(|w| w.leave_out_of_captures(out));
+                bending = Some((out, ok == [true; 4]));
             }
             // when neither way works, the glass stays clear
             let alone = eye.clean() || out && bending.is_some_and(|b| b.1);
@@ -286,7 +290,11 @@ unsafe fn run() {
                 }
                 stranger.1
             });
-            let shape = shape.filter(|_| is(settings::ON) && readable && info.flags == CURSOR_SHOWING && !covered && !asked);
+            let gone = info.flags == 0 || info.hCursor.is_null();
+            // hidden because of typing: stay as long as there is a badge to show
+            let shape = kept.step(shape, gone, &sense::Hands::now(), now).filter(|_| !gone || !parts.is_empty());
+            let showing = gone || info.flags == CURSOR_SHOWING;
+            let shape = shape.filter(|_| is(settings::ON) && readable && showing && !covered && !asked);
             // recorders draw Windows' own cursor even while it is hidden, so while we draw it wears something else
             let costume = still.then(|| (material, get(settings::SIZE), scale.to_bits(), dark));
             if shape.is_some() && worn != Some(costume) {
@@ -303,7 +311,7 @@ unsafe fn run() {
                     MagShowSystemCursor(1);
                     hidden = false;
                 }
-                for w in [&mut fx_window, &mut tag_window, &mut cursor] {
+                for w in [&mut fx_window, &mut tag_window, &mut cursor, &mut dot_window] {
                     w.hide();
                 }
                 effects.clear();
@@ -467,6 +475,19 @@ unsafe fn run() {
             cursor.paint(corner.0 as i32, corner.1 as i32, px, px, |p| {
                 artist.draw(p, &g, (g.x.x as f32 - corner.0, g.y.x as f32 - corner.1), &look)
             });
+            // where a click lands, while the cursor is still on its way there
+            let behind = (at.x as f64 - g.x.x).hypot(at.y as f64 - g.y.x) as f32 / scale;
+            let strength = if is(settings::DOT) { fx::dot_strength(behind) } else { 0.0 };
+            if strength > 0.0 {
+                let r = 4.0 * scale * (g.size.x as f32).max(0.5).sqrt();
+                let half = r.ceil() as i32 + 2;
+                dot_window.opacity = (strength * 255.0) as u8;
+                // the middle of the pixel the mouse points at
+                let middle = half as f32 + 0.5;
+                dot_window.paint(at.x - half, at.y - half, 2 * half + 1, 2 * half + 1, |p| fx::dot(p, middle, middle, r));
+            } else {
+                dot_window.hide();
+            }
             if !hidden {
                 hidden = MagShowSystemCursor(0) != 0;
             }
@@ -644,8 +665,9 @@ unsafe fn menu(hwnd: HWND) {
         AppendMenuW(m, 0, FOCUS_ITEM, label);
         line(m);
         for (i, name) in [w!("Glass"), w!("Metal"), w!("Ink"), w!("Clay")].into_iter().enumerate() {
-            AppendMenuW(m, tick(get(settings::MATERIAL) as usize == i), MATERIAL + i, name);
+            AppendMenuW(m, tick(!is(settings::CONTRAST) && get(settings::MATERIAL) as usize == i), MATERIAL + i, name);
         }
+        AppendMenuW(m, tick(is(settings::CONTRAST)), CONTRAST_ITEM, w!("High contrast"));
         line(m);
         for (i, name) in [w!("Crisp"), w!("Smooth"), w!("Liquid")].into_iter().enumerate() {
             AppendMenuW(m, tick(get(settings::FEEL) as usize == i), FEEL + i, name);
@@ -669,6 +691,7 @@ unsafe fn menu(hwnd: HWND) {
             SETTINGS => panel(&["--window"]),
             TOGGLE => set(settings::ON, !is(settings::ON) as u32),
             FOCUS_ITEM => flip_focus(hwnd),
+            CONTRAST_ITEM => set(settings::CONTRAST, !is(settings::CONTRAST) as u32),
             QUIT => PostQuitMessage(0),
             p if p >= PERCENT => set(settings::SIZE, (p - PERCENT) as u32),
             p if p >= MATERIAL => set(settings::MATERIAL, (p - MATERIAL) as u32),
@@ -689,6 +712,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 _ => set(settings::ON, !is(settings::ON) as u32),
             },
             WM_INPUT => {
+                sense::MOUSE.store(GetTickCount(), Relaxed);
                 let mut raw: RAWINPUT = std::mem::zeroed();
                 let mut size = size_of::<RAWINPUT>() as u32;
                 let n = GetRawInputData(lp as _, RID_INPUT, &mut raw as *mut _ as _, &mut size, size_of::<RAWINPUTHEADER>() as u32);

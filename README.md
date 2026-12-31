@@ -21,7 +21,7 @@ Needs 64-bit Windows 10 or 11. The panel uses Microsoft Edge WebView2, which Win
 
 ## What it does
 
-- **Three feels:** Crisp, Smooth and Liquid. Clicks always land exactly where you point. A strength slider sets how much it glides, from not at all to a lot.
+- **Three feels:** Crisp, Smooth and Liquid. Clicks always land exactly where you point. A strength slider sets how much it glides, from not at all to a lot. A small dot can show the exact mouse position while the cursor catches up.
 - **Four materials.** Glass bends what is behind it.
 
   ![Glass, metal, ink and clay cursors](docs/materials.png)
@@ -29,9 +29,12 @@ Needs 64-bit Windows 10 or 11. The panel uses Microsoft Edge WebView2, which Win
 
   ![Arrow, hand, text, loading, zoom, open and grabbing hand, move, resize, not allowed, crosshair, help and up arrow in glass](docs/cursors.png)
 - **Any size** from 50% to 300%.
+- **High contrast:** a black and white cursor with a thick edge that is easy to see on anything.
+
+  ![High contrast on something light and something dark](docs/contrast.png)
 - **Scrolling shows:** the cursor stretches and a small bead rolls beside it.
 - **Focus timer:** a drop of water next to the cursor that slowly empties.
-- **Badges** next to the cursor for Caps Lock, copied, keyboard language and your mic. The mic badge also knows when you are muted in Discord and other call apps, and can show when you can be heard.
+- **Badges** next to the cursor for typing, Caps Lock, copied, keyboard language and your mic. The mic badge also knows when you are muted in Discord and other call apps, and can show when you can be heard.
 - **Calm:** the cursor breathes when it rests, and fades away while a video plays.
 - **Light and dark**, like Windows or as you choose.
 - **Shake the mouse** to find the cursor.
@@ -46,11 +49,11 @@ Needs 64-bit Windows 10 or 11. The panel uses Microsoft Edge WebView2, which Win
 
 ## Good to know
 
-- Glide shows up in screenshots, recordings and screen sharing. If you share just one window, choose "One window" in the app window under App: people then see a still Glide cursor, because an app window is recorded without anything on top of it.
+- Glide shows up in recordings and screen sharing, but stays out of screenshots. If you share just one window, choose "One window" in the app window under App: people then see a still Glide cursor, because an app window is recorded without anything on top of it.
 - Your normal cursor is used over cursors made by other apps, the Start menu and fullscreen games.
 - Glide runs as two processes. The second one brings your normal cursor back if Glide ever crashes.
 - **Updates:** once a day, and when you open the panel, Glide asks GitHub if there is a newer version. Press Update in the panel and it installs over the old one and keeps your settings. Only signed updates are accepted. You can turn this off in the app window under App.
-- Nothing about you leaves your PC. Glide never listens to the microphone and never reads what you copy. While an app uses your microphone, Glide looks for that app's mute button, the way screen readers do, and reads only whether it is on. This works when the app is in English. You can turn it off under Badges. The glass looks at the screen around the cursor only to draw itself, and nothing is saved.
+- Nothing about you leaves your PC. Glide never listens to the microphone and never reads what you copy. The typing badge only knows that keys are being pressed, not which ones. While an app uses your microphone, Glide looks for that app's mute button, the way screen readers do, and reads only whether it is on. This works in English and many other languages. You can turn it off under Badges. The glass looks at the screen around the cursor only to draw itself, and nothing is saved.
 
 ## Build it yourself
 

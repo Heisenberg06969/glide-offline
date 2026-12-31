@@ -149,7 +149,7 @@ pub struct Eye(Arc<Shared>);
 
 impl Eye {
     /// `ours` are the windows to look through. The last one is told when something changes under a still cursor.
-    pub fn new(ours: [HWND; 3]) -> Self {
+    pub fn new(ours: [HWND; 4]) -> Self {
         let asked = unsafe { CreateEventW(null(), 0, 0, null()) } as usize;
         let shared = Arc::new(Shared {
             want: Default::default(),
@@ -227,7 +227,7 @@ struct Lens {
     side: i32,
 }
 
-unsafe fn magnifier(mut ours: [HWND; 3], side: i32) -> Option<Lens> {
+unsafe fn magnifier(mut ours: [HWND; 4], side: i32) -> Option<Lens> {
     unsafe {
         let style = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
         let host = CreateWindowExW(style, w!("Static"), null(), WS_POPUP, 0, 0, side, side, null_mut(), null_mut(), null_mut(), null());
@@ -255,7 +255,7 @@ unsafe fn rest(asked: HANDLE, pause: u32) {
     }
 }
 
-unsafe fn watch(s: &Shared, ours: [HWND; 3], mut lenses: Vec<Lens>) {
+unsafe fn watch(s: &Shared, ours: [HWND; 4], mut lenses: Vec<Lens>) {
     unsafe {
         let mut canvas = Canvas::new();
         let mut last = Arc::new(Behind::default());
@@ -282,7 +282,7 @@ unsafe fn watch(s: &Shared, ours: [HWND; 3], mut lenses: Vec<Lens>) {
                 *s.shot.lock().unwrap() = last.clone();
                 s.serial.fetch_add(1, Relaxed);
                 if !want.moving {
-                    PostMessageW(ours[2], WM_NULL, 0, 0); // something changed under a still cursor
+                    PostMessageW(ours[3], WM_NULL, 0, 0); // something changed under a still cursor
                 }
             }
             // at rest, look now and then, and more often while something moves behind the glass
@@ -310,7 +310,7 @@ unsafe fn on_desktop((x, y, w, h): (i32, i32, i32, i32)) -> Option<(i32, i32, i3
 
 /// Always reads a block as large as the lens and cuts the wanted piece out of it: Windows crashes when
 /// a magnifier is resized while it works, so there is one for each size that was ever needed.
-unsafe fn look_through(lenses: &mut Vec<Lens>, mut ours: [HWND; 3], (x, y, w, h): (i32, i32, i32, i32)) -> Option<Behind> {
+unsafe fn look_through(lenses: &mut Vec<Lens>, mut ours: [HWND; 4], (x, y, w, h): (i32, i32, i32, i32)) -> Option<Behind> {
     let m = |i| unsafe { GetSystemMetrics(i) };
     let (left, top, wide, tall) = (m(SM_XVIRTUALSCREEN), m(SM_YVIRTUALSCREEN), m(SM_CXVIRTUALSCREEN), m(SM_CYVIRTUALSCREEN));
     unsafe {
@@ -324,7 +324,7 @@ unsafe fn look_through(lenses: &mut Vec<Lens>, mut ours: [HWND; 3], (x, y, w, h)
         *PIECE.lock().unwrap() = [x - bx, y - by, w, h].map(|v| v as usize);
         *SEEN.lock().unwrap() = None;
         // hiding the normal cursor makes Windows forget this list, so say it every time
-        MagSetWindowFilterList(lens.hwnd, MW_FILTERMODE_EXCLUDE, 3, ours.as_mut_ptr());
+        MagSetWindowFilterList(lens.hwnd, MW_FILTERMODE_EXCLUDE, ours.len() as i32, ours.as_mut_ptr());
         MagSetWindowSource(lens.hwnd, RECT { left: bx, top: by, right: bx + side, bottom: by + side });
         let shot = SEEN.lock().unwrap().take()?;
         Some(Behind { x, y, ..shot })
@@ -359,8 +359,8 @@ mod tests {
     #[ignore]
     fn recordings_see_us_but_the_glass_does_not() {
         unsafe {
-            let mut ours = [0; 3].map(|_| Overlay::new(w!("Static"), null(), null_mut()));
-            let eye = Eye::new([ours[0].hwnd, ours[1].hwnd, ours[2].hwnd]);
+            let mut ours = [0; 4].map(|_| Overlay::new(w!("Static"), null(), null_mut()));
+            let eye = Eye::new([ours[0].hwnd, ours[1].hwnd, ours[2].hwnd, ours[3].hwnd]);
             assert_ne!(MagInitialize(), 0); // like the app: after the eye, never before
             looking_around_wildly_is_safe(&eye);
             assert_ne!(MagShowSystemCursor(0), 0);

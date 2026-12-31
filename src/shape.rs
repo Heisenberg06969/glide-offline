@@ -31,6 +31,8 @@ pub const GLASS: usize = 0;
 pub const METAL: usize = 1;
 pub const INK: usize = 2;
 pub const CLAY: usize = 3;
+/// Not a material to pick but a switch: black and white, as easy to see as it gets.
+pub const CONTRAST: usize = 4;
 
 /// Every outline has the same number of points, so blending them is just adding.
 const N: usize = 90;
@@ -58,7 +60,8 @@ const HAIR: &str = "-1.3 -1.3 L -1.3 -12 Q -1.3 -13.2 0 -13.2 Q 1.3 -13.2 1.3 -1
 const RESIZE: &str = "M -13 0 L -7.4 -5.6 Q -5.5 -7 -5.5 -4.6 L -5.5 -2 L 5.5 -2 L 5.5 -4.6 Q 5.5 -7 7.4 -5.6 L 13 0 L 7.4 5.6 Q 5.5 7 5.5 4.6 L 5.5 2 L -5.5 2 L -5.5 4.6 Q -5.5 7 -7.4 5.6 L -13 0";
 
 /// Loader character for each material: length, how much it breathes, thickness, speed.
-const FLOW: [(f32, f32, f32, f32); 4] = [(1.5, 3.3, 4.3, 1.0), (3.0, 0.5, 3.6, 1.25), (1.8, 3.4, 4.9, 1.1), (1.3, 1.3, 5.6, 0.7)];
+const FLOW: [(f32, f32, f32, f32); 5] =
+    [(1.5, 3.3, 4.3, 1.0), (3.0, 0.5, 3.6, 1.25), (1.8, 3.4, 4.9, 1.1), (1.3, 1.3, 5.6, 0.7), (2.4, 1.2, 4.4, 1.0)];
 
 /// Radius of the magnifier.
 const LENS: f32 = 10.0;
@@ -440,6 +443,7 @@ impl Artist {
             METAL => rgba(40, 48, 60, 1.0),
             INK => mix(rgba(255, 240, 236, 1.0), rgba(53, 9, 31, 1.0), t),
             CLAY => rgba(140, 46, 42, 1.0),
+            CONTRAST => mix(rgba(255, 255, 255, 1.0), rgba(0, 0, 0, 1.0), t),
             _ => mix(rgba(22, 22, 26, 1.0), rgba(255, 255, 255, 1.0), t),
         };
         let mut line = |points: &[(f32, f32)], width: f32, alpha: f32| {
@@ -535,6 +539,14 @@ impl Artist {
                 out.fill_path(&path, &shine(10.0, 0.4), FillRule::Winding, id, None);
                 out.stroke_path(&path, &solid(rgba(168, 69, 63, 1.0)), &stroke(1.0), id, None);
             }
+            CONTRAST => {
+                let (black, white) = (rgba(0, 0, 0, 1.0), rgba(255, 255, 255, 1.0));
+                let (body, edge) = (mix(black, white, t), mix(white, black, t));
+                // around the outline and not in it, or the text cursor would be nothing but edge
+                out.stroke_path(&path, &solid(body), &stroke(6.4), id, None);
+                out.stroke_path(&path, &solid(edge), &stroke(4.6), id, None);
+                out.fill_path(&path, &solid(body), FillRule::Winding, id, None);
+            }
             _ => {
                 let bent = look.behind.is_some_and(|b| glass(out, &edge, &inside, b, look.corner, scale));
                 // Clear glass has no colour of its own: a breath of white, shade near the edge, light on the rim.
@@ -612,7 +624,7 @@ mod tests {
         let scale = 2.0;
         let px = (SIZE * scale) as u32;
         let o = ORIGIN * scale;
-        let mut sheet = Pixmap::new(px * SHAPES as u32, px * 6).unwrap();
+        let mut sheet = Pixmap::new(px * SHAPES as u32, px * 8).unwrap();
         let mut behind = Behind { x: 0, y: 0, w: px as i32, h: px as i32, px: vec![] };
         behind.px = (0..px * px)
             .map(|i| {
@@ -627,13 +639,14 @@ mod tests {
             })
             .collect();
         let mut artist = Artist::new();
-        for row in 0..6u32 {
-            let material = [GLASS, GLASS, GLASS, METAL, INK, CLAY][row as usize];
+        for row in 0..8u32 {
+            let material = [GLASS, GLASS, GLASS, METAL, INK, CLAY, CONTRAST, CONTRAST][row as usize];
+            let dark = matches!(row, 1 | 7);
             for s in 0..SHAPES {
                 let mut g = Glide::new(0.0, 0.0);
                 g.blend = [Spring::default(); SHAPES];
                 g.blend[s].x = 1.0;
-                g.tone.x = (row == 1) as u8 as f64;
+                g.tone.x = dark as u8 as f64;
                 // stretched as far as it ever gets, to prove nothing is cut off
                 g.stretch[0].x = 0.42;
                 let mut one = Pixmap::new(px, px).unwrap();
@@ -647,8 +660,14 @@ mod tests {
                 let mut l = look(material, scale);
                 l.behind = (row == 2).then_some(&behind);
                 artist.draw(&mut one.as_mut(), &g, (o, o), &l);
+                if material == CONTRAST {
+                    // both have to be there in every shape: one of them shows on any background
+                    let many =
+                        |v: u8| one.pixels().iter().filter(|p| p.alpha() == 255 && p.red() == v && p.green() == v && p.blue() == v).count();
+                    assert!(many(0) > 80 && many(255) > 80, "shape {s}: {} black, {} white", many(0), many(255));
+                }
                 let mut back = Pixmap::new(px, px).unwrap();
-                back.fill([rgba(255, 255, 255, 1.0), rgba(60, 12, 36, 1.0)][(row == 1) as usize]);
+                back.fill([rgba(255, 255, 255, 1.0), rgba(60, 12, 36, 1.0)][dark as usize]);
                 if row == 2 {
                     for (p, c) in back.pixels_mut().iter_mut().zip(&behind.px) {
                         *p = PremultipliedColorU8::from_rgba((c >> 16) as u8, (c >> 8) as u8, *c as u8, 255).unwrap();

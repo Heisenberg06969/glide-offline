@@ -170,6 +170,7 @@ fn file(path: &str) -> Option<(&'static str, &'static [u8])> {
         "/big-metal.png" => ("image/png", include_bytes!("../ui/big-metal.png")),
         "/big-ink.png" => ("image/png", include_bytes!("../ui/big-ink.png")),
         "/big-clay.png" => ("image/png", include_bytes!("../ui/big-clay.png")),
+        "/big-contrast.svg" => ("image/svg+xml", include_bytes!("../ui/big-contrast.svg")),
         _ => return None,
     })
 }
@@ -355,11 +356,15 @@ fn main() {
     let (mut open, mut focused, mut ready, mut count) = (false, false, false, 0);
     let (mut changed, mut looked, mut told) = (Instant::now(), Instant::now(), String::new());
     events.run(move |event, target, flow| {
-        if matches!(event, Event::WindowEvent { event: WindowEvent::CloseRequested, .. }) {
-            *flow = ControlFlow::Exit; // Alt+F4, and the installer asks this way too
-            return;
-        }
         let (mut close, mut fresh) = (false, false);
+        if let Event::WindowEvent { event: WindowEvent::CloseRequested, window_id, .. } = event {
+            // Alt+F4 on the panel leaves the app window open. The installer asks this way too, app window first.
+            close = big.is_some() && small.as_ref().is_some_and(|s| s.1.id() == window_id);
+            if !close {
+                *flow = ControlFlow::Exit;
+                return;
+            }
+        }
         if let Event::UserEvent(command) = event {
             match command.as_str() {
                 "window" => {

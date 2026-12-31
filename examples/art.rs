@@ -295,4 +295,41 @@ fn main() {
         cursor(&mut p, shape, GLASS, (80.0 + (i % 8) as f32 * 148.0, 85.0 + (i / 8) as f32 * 135.0 + down), 2.4);
     }
     p.save_png("docs/cursors.png").unwrap();
+
+    // high contrast, over something light and something dark
+    let mut p = Pixmap::new(1200, 260).unwrap();
+    p.fill(hex(0xF4F6F9));
+    p.fill_rect(Rect::from_xywh(600.0, 0.0, 600.0, 260.0).unwrap(), &solid(hex(0x14161B)), Transform::identity(), None);
+    for (i, shape) in [ARROW, HAND, TEXT, ZOOM_IN].into_iter().enumerate() {
+        for (side, tone) in [(0.0, 0.0), (600.0, 1.0)] {
+            let mut g = Glide::new(0.0, 0.0);
+            g.blend = [Spring::default(); SHAPES];
+            g.blend[shape].x = 1.0;
+            g.tone.x = tone;
+            let down = if matches!(shape, ARROW | HAND) { -52.0 } else { 0.0 };
+            let at = (side + 90.0 + i as f32 * 140.0 - if shape == ARROW { 30.0 } else { 0.0 }, 130.0 + down);
+            let look = Look { material: CONTRAST, scale: 3.6, time: 1.2, behind: None, corner: (0.0, 0.0) };
+            Artist::new().draw(&mut p.as_mut(), &g, at, &look);
+        }
+    }
+    p.save_png("docs/contrast.png").unwrap();
+
+    // the dot at the real mouse position with the cursor on its way there, and the typing badge
+    let mut p = Pixmap::new(1200, 300).unwrap();
+    wallpaper(&mut p.as_mut(), Transform::from_row(1.0, 0.0, 0.0, 1.0, 0.0, -330.0));
+    let b = behind(&p);
+    let mut g = Glide::new(0.0, 0.0);
+    let far = Input { x: 300.0, y: -90.0, clicked: false, held: false, shape: ARROW, scale: 1.0, calm: false, size: 1.0, dark: true };
+    let smooth = feel(1, GLASS, true, 1.0);
+    (0..5).for_each(|_| g.step(&far, &smooth, 0.016));
+    let look = Look { material: GLASS, scale: 3.2, time: 1.2, behind: Some(&b), corner: (0.0, 0.0) };
+    Artist::new().draw(&mut p.as_mut(), &g, (215.0, 135.0), &look);
+    fx::dot(&mut p.as_mut(), 400.0, 78.0, 13.0);
+    cursor(&mut p, TEXT, GLASS, (760.0, 120.0), 3.2);
+    let mut tag = Tag::new(760.0, 120.0);
+    let parts = [(None, "Typing".to_string())];
+    let input = TagInput { x: 760.0, y: 120.0, vx: 0.0, parts: &parts, focus: None, side: false, up: false, calm: false };
+    (0..200).for_each(|_| tag.step(&input, 0.016));
+    tag.draw(&mut p.as_mut(), &Scene { material: GLASS, tone: 1.0, u: 2.4, c: 2.4, behind: Some(&b), corner: (0.0, 0.0) });
+    p.save_png("docs/dot.png").unwrap();
 }

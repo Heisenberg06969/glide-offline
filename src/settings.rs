@@ -6,7 +6,7 @@ use windows_sys::Win32::System::Registry::*;
 use windows_sys::core::w;
 
 /// name, default, lowest, highest
-pub const KEYS: [(&str, u32, u32, u32); 22] = [
+pub const KEYS: [(&str, u32, u32, u32); 25] = [
     ("on", 1, 0, 1),
     ("feel", 1, 0, 2),
     ("material", 0, 0, 3),
@@ -29,6 +29,9 @@ pub const KEYS: [(&str, u32, u32, u32); 22] = [
     ("breathe", 1, 0, 1),
     ("video", 1, 0, 1),
     ("look", 0, 0, 2),
+    ("typing", 1, 0, 1),
+    ("contrast", 0, 0, 1),
+    ("dot", 0, 0, 1),
 ];
 pub const ON: usize = 0;
 pub const FEEL: usize = 1;
@@ -58,6 +61,11 @@ pub const BREATHE: usize = 19;
 pub const VIDEO: usize = 20;
 /// The app itself: 0 like Windows, 1 light, 2 dark.
 pub const LOOK: usize = 21;
+pub const TYPING: usize = 22;
+/// Black and white instead of the material, which stays chosen for later.
+pub const CONTRAST: usize = 23;
+/// A dot where the mouse really is.
+pub const DOT: usize = 24;
 
 pub type Values = [u32; KEYS.len()];
 
@@ -75,6 +83,9 @@ pub fn is(key: usize) -> bool {
 pub fn set(key: usize, value: u32) {
     load();
     NOW[key].store(value.clamp(KEYS[key].2, KEYS[key].3), Relaxed);
+    if key == MATERIAL {
+        NOW[CONTRAST].store(0, Relaxed); // whoever picks a material wants to see it
+    }
     save();
 }
 

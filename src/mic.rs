@@ -96,7 +96,7 @@ fn users() -> Result<Vec<(String, bool)>> {
 }
 
 /// File name of a running program, such as "discord.exe". Empty when Windows will not say.
-fn program(pid: u32) -> String {
+pub fn program(pid: u32) -> String {
     unsafe {
         let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
         if p.is_null() {
@@ -110,20 +110,157 @@ fn program(pid: u32) -> String {
     }
 }
 
+/// What mute buttons are called: pressing it mutes you.
+// ponytail: whole phrases, so a language or a wording that is missing shows no badge; add it here
+const MUTE: &[&str] = &[
+    "mute", // English
+    "stummschalten",
+    "stumm schalten",
+    "stumm",
+    "mikrofon stummschalten", // German
+    "rendre muet",
+    "couper le micro",
+    "désactiver le son",
+    "muet", // French
+    "silenciar",
+    "silenciar micrófono",
+    "silenciar el micrófono", // Spanish
+    "silenciar microfone",
+    "mutar",
+    "ativar mudo",
+    "desativar som", // Portuguese
+    "silenzia",
+    "silenzia microfono",
+    "disattiva audio", // Italian
+    "dempen",
+    "microfoon dempen", // Dutch
+    "wycisz",
+    "wycisz mikrofon", // Polish
+    "откл. микрофон",
+    "отключить микрофон",
+    "отключить звук",
+    "заглушить", // Russian
+    "вимкнути звук",
+    "заглушити", // Ukrainian
+    "sustur",
+    "sesi kapat", // Turkish
+    "ミュート",
+    "음소거",
+    "마이크 음소거",
+    "静音",
+    "靜音", // Japanese, Korean, Chinese
+    "म्यूट करें",
+    "মিউট করুন", // Hindi, Bengali
+];
+/// Pressing it lets people hear you again, so you are muted now.
+const UNMUTE: &[&str] = &[
+    "unmute",
+    "turn on mic",
+    "turn on microphone",
+    "stummschaltung aufheben",
+    "mikrofon aktivieren",
+    "mikrofon einschalten",
+    "réactiver le micro",
+    "réactiver le son",
+    "activer le micro",
+    "activer le microphone",
+    "ne plus rendre muet",
+    "activar micrófono",
+    "activar el micrófono",
+    "reactivar audio",
+    "activar audio",
+    "dejar de silenciar",
+    "desactivar silencio",
+    "ativar microfone",
+    "ativar o microfone",
+    "ligar microfone",
+    "ligar o microfone",
+    "ativar som",
+    "desativar mudo",
+    "desmutar",
+    "attiva microfono",
+    "attiva il microfono",
+    "riattiva audio",
+    "attiva audio",
+    "microfoon aanzetten",
+    "microfoon inschakelen",
+    "dempen opheffen",
+    "włącz mikrofon",
+    "wyłącz wyciszenie",
+    "anuluj wyciszenie",
+    "включить микрофон",
+    "вкл. микрофон",
+    "включить звук",
+    "увімкнути мікрофон",
+    "ввімкнути мікрофон",
+    "увімкнути звук",
+    "mikrofonu aç",
+    "sesi aç",
+    "susturmayı kaldır",
+    "マイクをオンにする",
+    "ミュートを解除",
+    "ミュート解除",
+    "마이크 켜기",
+    "음소거 해제",
+    "마이크 음소거 해제",
+    "取消静音",
+    "取消靜音",
+    "解除静音",
+    "打开麦克风",
+    "開啟麥克風",
+    "माइक्रोफ़ोन चालू करें",
+    "अनम्यूट करें",
+    "মাইক্রোফোন চালু করুন",
+    "আনমিউট করুন",
+    "aktifkan mikrofon",
+];
+/// Pressing it switches the microphone off, so you can be heard now.
+const MIC_OFF: &[&str] = &[
+    "turn off mic",
+    "turn off microphone",
+    "mikrofon deaktivieren",
+    "mikrofon ausschalten",
+    "désactiver le micro",
+    "désactiver le microphone",
+    "desactivar micrófono",
+    "desactivar el micrófono",
+    "desativar microfone",
+    "desativar o microfone",
+    "desligar microfone",
+    "desligar o microfone",
+    "disattiva microfono",
+    "disattiva il microfono",
+    "microfoon uitzetten",
+    "microfoon uitschakelen",
+    "wyłącz mikrofon",
+    "выключить микрофон",
+    "вимкнути мікрофон",
+    "mikrofonu kapat",
+    "マイクをオフにする",
+    "마이크 끄기",
+    "关闭麦克风",
+    "關閉麥克風",
+    "माइक्रोफ़ोन बंद करें",
+    "মাইক্রোফোন বন্ধ করুন",
+    "nonaktifkan mikrofon",
+    "matikan mikrofon",
+];
+/// How the word microphone looks in those languages.
+const MIC: &[&str] = &["mic", "mikro", "микро", "мікро", "マイク", "마이크", "麦克风", "麥克風", "माइक", "মাইক", "microfoon"];
+
 /// What a button says about being muted, going by its name and whether it is switched on.
-// ponytail: English names only; add other languages here when someone needs them
 fn verdict(name: &str, on: Option<bool>, browser: bool) -> Option<bool> {
     let name = name.to_lowercase();
-    let starts = |word: &str| name.strip_prefix(word).is_some_and(|rest| !rest.starts_with(char::is_alphanumeric));
+    let starts = |word: &&str| name.strip_prefix(*word).is_some_and(|rest| !rest.starts_with(char::is_alphanumeric));
     // in a browser, "Mute" alone usually belongs to a video
-    if browser && !name.contains("mic") {
+    if browser && !MIC.iter().any(|m| name.contains(m)) {
         None
-    } else if starts("unmute") || starts("turn on mic") || starts("turn on microphone") {
-        Some(true)
-    } else if starts("mute") {
+    } else if UNMUTE.iter().any(starts) {
+        Some(true) // first, because in some languages it begins with the word for mute
+    } else if MUTE.iter().any(starts) {
         Some(on.unwrap_or(false))
     } else {
-        (starts("turn off mic") || starts("turn off microphone")).then_some(false)
+        MIC_OFF.iter().any(starts).then_some(false)
     }
 }
 
@@ -231,6 +368,15 @@ mod tests {
         assert_eq!(verdict("Mute mic (Ctrl+Shift+M)", None, false), Some(false));
         assert_eq!(verdict("Turn on microphone (ctrl + d)", None, true), Some(true));
         assert_eq!(verdict("Turn off microphone (ctrl + d)", None, true), Some(false));
+        // other languages
+        assert_eq!(verdict("Stummschalten", Some(true), false), Some(true));
+        assert_eq!(verdict("Rendre muet", Some(false), false), Some(false));
+        assert_eq!(verdict("Désactiver le micro (Ctrl+D)", None, true), Some(false));
+        assert_eq!(verdict("Включить микрофон (Ctrl+D)", None, true), Some(true));
+        assert_eq!(verdict("음소거 해제", None, false), Some(true)); // begins with the word for mute
+        assert_eq!(verdict("ミュートを解除", None, false), Some(true));
+        assert_eq!(verdict("静音", Some(true), false), Some(true));
+        assert_eq!(verdict("Silenciar", None, true), None); // a video in a browser
         // and these are about something else
         assert_eq!(verdict("Unmute (m)", None, true), None);
         assert_eq!(verdict("Deafen", Some(true), false), None);

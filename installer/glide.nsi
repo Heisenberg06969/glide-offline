@@ -57,9 +57,10 @@ Function ${un}CloseGlide
     IntCmp $0 0 panel
     SendMessage $0 ${WM_CLOSE} 0 0 /TIMEOUT=2000
   panel:
-    FindWindow $0 "" "Glide panel"
-    IntCmp $0 0 0 +2 +2
+    ; the app window first: closing the panel leaves that one open
     FindWindow $0 "GlideWindow"
+    IntCmp $0 0 0 +2 +2
+    FindWindow $0 "" "Glide panel"
     IntCmp $0 0 files
     SendMessage $0 ${WM_CLOSE} 0 0 /TIMEOUT=2000
   files:
@@ -136,6 +137,8 @@ Section "Glide" Main
   File "/oname=Font licence.txt" "..\assets\Onest-OFL.txt"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateShortcut "$SMPROGRAMS\Glide.lnk" "$INSTDIR\Glide.exe"
+  ; Windows keeps showing the icon of an older version until it is told to look again (SHCNE_ASSOCCHANGED)
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
   WriteRegStr HKCU "Software\Glide" "Folder" "$INSTDIR"
   WriteRegStr HKCU "${UNINSTALL}" "DisplayName" "Glide"
   WriteRegStr HKCU "${UNINSTALL}" "DisplayVersion" "${VERSION}"
