@@ -1,18 +1,49 @@
 <div align="center">
 
-# Glide (Offline & Hardened Build)
+<img src="docs/icon.png" width="76" alt="Glide icon">
+
+# Glide Offline
 
 **A standalone, zero-network, performance-tuned derivative of [fr4gout/glide](https://github.com/fr4gout/glide).**
 
+[![Release](https://img.shields.io/github/v/release/Heisenberg06969/glide-offline?style=flat-square&label=release&labelColor=1b1f28&color=56617a)](https://github.com/Heisenberg06969/glide-offline/releases/latest)
 ![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-56617a?style=flat-square&labelColor=1b1f28)
 ![Made with Rust](https://img.shields.io/badge/made%20with-Rust-56617a?style=flat-square&labelColor=1b1f28)
 ![Offline Only](https://img.shields.io/badge/network-none-2ea043?style=flat-square&labelColor=1b1f28)
 [![MIT licence](https://img.shields.io/badge/licence-MIT-56617a?style=flat-square&labelColor=1b1f28)](LICENSE)
 
+[Install](#install-from-release) · [Changes](#what-changed-from-upstream-fr4goutglide-commit-ca98e0f) · [Metrics](#verified-metrics-stable-x86_64-pc-windows-gnu) · [Transparency](#transparency-remaining-local-only-os-interactions) · [Build](#build-it-yourself)
+
+<br>
+
+<img src="docs/glide.webp" width="100%" alt="Glide cursor gliding around, changing shape and material, with a focus timer and badges">
+
 </div>
 
 > [!IMPORTANT]
-> **Attribution:** This is **not** an original project. The cursor design, physics, materials, UI, and codebase were created by **[fr4gout](https://github.com/fr4gout)** in **[fr4gout/glide](https://github.com/fr4gout/glide)** (v1.2.2, commit `ca98e0f`), licensed under the [MIT License](LICENSE). All credit for Glide itself belongs to upstream.
+> **Attribution:** This is **not** an original project. The cursor design, physics, materials, UI, artwork, and codebase were created by **[fr4gout](https://github.com/fr4gout)** in **[fr4gout/glide](https://github.com/fr4gout/glide)** (v1.2.2, commit `ca98e0f`), licensed under the [MIT License](LICENSE). All credit for Glide itself belongs to upstream.
+
+<details>
+<summary><b>More screenshots (from upstream design)</b></summary>
+<br>
+<img src="docs/cards.png" width="100%" alt="Glass, Metal, Ink, and Clay materials">
+<br><br>
+<img src="docs/cursors.png" width="100%" alt="Redrawn cursor shapes in glass">
+<br><br>
+<img src="docs/panel.png" width="100%" alt="Settings window and tray popup">
+</details>
+
+---
+
+## Install from release
+
+1. Download **`Glide-Offline-v1.2.2-win-x64.zip`** from the [latest release](https://github.com/Heisenberg06969/glide-offline/releases/latest).
+2. *(Optional)* Verify its SHA-256 against `SHA256SUMS.txt`:
+   ```powershell
+   Get-FileHash .\Glide-Offline-v1.2.2-win-x64.zip -Algorithm SHA256
+   ```
+3. Extract the zip to a folder (keep `Glide.exe`, `GlidePanel.exe`, and `WebView2Loader.dll` together).
+4. Run **`Glide.exe`**.
 
 ---
 
@@ -93,13 +124,13 @@ None of the following transmit anything off your machine:
 
 ### Live memory snapshot (`Glide.exe` guard + cursor)
 
-| Metric | Old offline build *(~55 min uptime)* | New optimized build *(~1m 41s uptime)* |
-|---|---:|---:|
-| Working Set | 80.41 MB | 84.80 MB |
-| Private memory | 92.86 MB | **67.72 MB (−27.1%)** |
-| Peak Working Set | 112.81 MB | **89.24 MB (−20.9%)** |
+| Metric | Old offline build *(~55 min)* | New build *(~1m 41s)* | New build *(~3h 43m)* |
+|---|---:|---:|---:|
+| Working Set | 80.41 MB | 84.80 MB | 82.91 MB |
+| Private memory | 92.86 MB | 67.72 MB | 93.49 MB |
+| Peak Working Set | 112.81 MB | 89.24 MB | **97.14 MB (−13.9%)** |
 
-*(Caveat: uptime differed, and Windows' `Magnifier` lazily caches one lens HWND per 256 px block size requested during a session; most baseline RAM when Glass Bend is on belongs to Windows/DWM/Magnifier rather than Rust allocations.)*
+*(Even after ~4× longer uptime, Peak Working Set stayed **~15.7 MB lower**. Steady-state Private memory converges around ~91–93 MB when Glass Bend is active because Windows' `Magnifier` lazily caches one lens HWND per 256 px block size — OS/driver memory rather than Rust allocations.)*
 
 ---
 
@@ -136,7 +167,7 @@ cargo +stable-x86_64-pc-windows-gnu build --release --bins
 Keep these three files together in the same folder and launch `Glide.exe`:
 - `target\release\Glide.exe`
 - `target\release\GlidePanel.exe`
-- `target\release\WebView2Loader.dll` *(copied from Microsoft-signed `installer\WebView2Loader.dll` during build)*
+- `target\release\WebView2Loader.dll` *(placed alongside the build by `webview2-com-sys`; original Microsoft-signed copy also lives in `installer\WebView2Loader.dll`)*
 
 ---
 
